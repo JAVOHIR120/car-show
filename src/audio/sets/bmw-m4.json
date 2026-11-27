@@ -1,0 +1,249 @@
+{
+  "id": "bmw-m4",
+  "credit": "Engine: BMW M4 (2014), recorded by Pole Position Production · Sonniss #GameAudioGDC bundle",
+  "loops": [
+    {
+      "file": "loop_0720.mp3",
+      "rpm": 720,
+      "loopStart": 0.06,
+      "loopEnd": 4.39333,
+      "levelDb": 0
+    },
+    {
+      "file": "loop_1482.mp3",
+      "rpm": 1482,
+      "loopStart": 0.06,
+      "loopEnd": 1.03137,
+      "levelDb": -4.9
+    },
+    {
+      "file": "loop_2034.mp3",
+      "rpm": 2034,
+      "loopStart": 0.06,
+      "loopEnd": 0.59096,
+      "levelDb": 0.1
+    },
+    {
+      "file": "loop_2421.mp3",
+      "rpm": 2421,
+      "loopStart": 0.06,
+      "loopEnd": 0.55569,
+      "levelDb": 3.3
+    },
+    {
+      "file": "loop_2788.mp3",
+      "rpm": 2788,
+      "loopStart": 0.06,
+      "loopEnd": 0.57652,
+      "levelDb": 5.4
+    },
+    {
+      "file": "loop_3100.mp3",
+      "rpm": 3100,
+      "loopStart": 0.06,
+      "loopEnd": 1.2601,
+      "levelDb": 6.4
+    },
+    {
+      "file": "loop_3709.mp3",
+      "rpm": 3709,
+      "loopStart": 0.06,
+      "loopEnd": 1.87185,
+      "levelDb": 3.9
+    },
+    {
+      "file": "loop_4015.mp3",
+      "rpm": 4015,
+      "loopStart": 0.06,
+      "loopEnd": 0.56812,
+      "levelDb": 6.1
+    },
+    {
+      "file": "loop_5006.mp3",
+      "rpm": 5006,
+      "loopStart": 0.06,
+      "loopEnd": 2.26533,
+      "levelDb": 14.7
+    },
+    {
+      "file": "loop_6045.mp3",
+      "rpm": 6045,
+      "loopStart": 0.06,
+      "loopEnd": 0.51658,
+      "levelDb": 17.7
+    },
+    {
+      "file": "loop_6513.mp3",
+      "rpm": 6513,
+      "loopStart": 0.06,
+      "loopEnd": 0.35481,
+      "levelDb": 18.2
+    }
+  ],
+  "loopsOff": [
+    {
+      "file": "off_2970.mp3",
+      "rpm": 2970,
+      "loopStart": 0.06,
+      "loopEnd": 0.26206,
+      "levelDb": 9.8
+    },
+    {
+      "file": "off_3424.mp3",
+      "rpm": 3424,
+      "loopStart": 0.06,
+      "loopEnd": 0.27029,
+      "levelDb": 8.8
+    },
+    {
+      "file": "off_3965.mp3",
+      "rpm": 3965,
+      "loopStart": 0.06,
+      "loopEnd": 0.27187,
+      "levelDb": 14.1
+    },
+    {
+      "file": "off_4495.mp3",
+      "rpm": 4495,
+      "loopStart": 0.06,
+      "loopEnd": 0.27356,
+      "levelDb": 14.8
+    },
+    {
+      "file": "off_4996.mp3",
+      "rpm": 4996,
+      "loopStart": 0.06,
+      "loopEnd": 0.27619,
+      "levelDb": 20.5
+    },
+    {
+      "file": "off_5497.mp3",
+      "rpm": 5497,
+      "loopStart": 0.06,
+      "loopEnd": 0.27831,
+      "levelDb": 17.7
+    },
+    {
+      "file": "off_5996.mp3",
+      "rpm": 5996,
+      "loopStart": 0.06,
+      "loopEnd": 0.28015,
+      "levelDb": 16.4
+    }
+  ],
+  "pops": {
+    "gain": 2.4,
+    "rate": 24,
+    "burst": 13,
+    "peak": 13,
+    "from": 0.38,
+    "quick": 0.24,
+    "shift": 1,
+    "limiter": 0.6,
+    "files": [
+      {
+        "file": "pop_01.mp3",
+        "levelDb": 10.3,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_02.mp3",
+        "levelDb": -10,
+        "trimDb": 2.8,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_03.mp3",
+        "levelDb": -9.9,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_04.mp3",
+        "levelDb": 12.1,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_05.mp3",
+        "levelDb": -5.1,
+        "trimDb": 0,
+        "duration": 0.055
+      },
+      {
+        "file": "pop_06.mp3",
+        "levelDb": -2.3,
+        "trimDb": 0,
+        "duration": 0.183
+      }
+    ]
+  },
+  "start": {
+    "file": "start.mp3",
+    "duration": 15.98,
+    "runAt": 1.25,
+    "profile": [
+      [
+        0,
+        0
+      ],
+      [
+        0.14,
+        220
+      ],
+      [
+        0.3,
+        1150
+      ],
+      [
+        0.8,
+        880
+      ],
+      [
+        1.6,
+        760
+      ],
+      [
+        3,
+        700
+      ],
+      [
+        6,
+        740
+      ],
+      [
+        16,
+        720
+      ]
+    ]
+  },
+  "stop": {
+    "file": "stop.mp3",
+    "duration": 4,
+    "offAt": 1.62
+  },
+  "horn": {
+    "file": "horn.mp3",
+    "duration": 1.15,
+    "loopStart": 0.22,
+    "loopEnd": 0.60604,
+    "releaseAt": 0.86,
+    "credit": "Horn: Aston Martin DB9, Pole Position Production"
+  },
+  "shifts": [
+    {
+      "file": "shift_1.mp3",
+      "duration": 0.6
+    },
+    {
+      "file": "shift_2.mp3",
+      "duration": 0.68
+    },
+    {
+      "file": "shift_3.mp3",
+      "duration": 0.42
+    }
+  ],
+  "idleRpm": 720
+}

@@ -1,0 +1,343 @@
+import { Stage } from './scene/stage.js';
+import { CARS, SHOTS, SHOT_ORDER } from './cars.js';
+import { Drivetrain } from './sim/drivetrain.js';
+import { EngineAudio, loadSoundSet } from './audio/engineAudio.js';
+import { Hud } from './ui/hud.js';
+import { assetUrl } from './assetUrl.js';
+
+// Sound set manifests are produced by tools/audio/build.mjs.
+const SOUND_SETS = import.meta.glob('./audio/sets/*.json', { eager: true, import: 'default' });
+const soundSet = (id) => SOUND_SETS[`./audio/sets/${id}.json`];
+
+const $ = (id) => document.getElementById(id);
+const SIM_STEP = 1 / 120;
+const approach = (x, target, rate, dt) => x + (target - x) * (1 - Math.exp(-rate * dt));
+
+function setProgress(fraction, text) {
+  $('loader-fill').style.transform = `scaleX(${Math.min(Math.max(fraction, 0), 1)})`;
+  if (text) $('loader-text').textContent = text;
+}
+
+function supportsWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+class App {
+  constructor() {
+    this.stage = new Stage($('stage'));
+    this.audio = new EngineAudio();
+    this.index = 0;
+    this.config = null;
+    this.car = null;
+    this.sim = null;
+    this.sounds = null;
+    this.throttleTarget = 0;
+    this.view = 'hero';
+    this.muted = false;
+    this.busy = false;
+    this._hornHeld = false;
+
+    this.hud = new Hud($('ui'), {
+      onStartStop: () => this.toggleEngine(),
+      onThrottle: (v) => this.setThrottle(v),
+      onBrake: (v) => this.sim && (this.sim.brake = v),
+      onShift: (dir) => this.shift(dir),
+      onHorn: (on) => this.horn(on),
+      onView: (name) => this.setView(name),
+      onPaint: (i) => this.setPaint(i),
+      onMute: () => this.toggleMute(),
+      onCar: (dir) => this.loadCar((this.index + dir + CARS.length) % CARS.length),
+    });
+
+    this.stage.onFrame = (dt) => this.frame(dt);
+    document.addEventListener('visibilitychange', () => this.audio.setSuspended(document.hidden));
+    this._layout = new ResizeObserver(() => this.applyInsets());
+    this._layout.observe($('ui'));
+  }
+
+  async init() {
+    setProgress(0.06, 'Ko‘rgazma zali yuklanmoqda…');
+    await this.stage.init(() => setProgress(0.3));
+    const wanted = new URLSearchParams(location.search).get('car');
+    const start = Math.max(0, CARS.findIndex((c) => c.id === wanted));
+    await this.loadCar(start, true);
+    this.stage.start();
+    setProgress(1, 'Tayyor');
+    $('loader').classList.add('is-hidden');
+    $('ui').classList.add('is-ready');
+  }
+
+  /** Swap the car on the turntable: model and its sound set load together. */
+  async loadCar(index, first = false) {
+    if (this.busy) return;
+    this.busy = true;
+    const loader = $('loader');
+    try {
+      await this._swapCar(index, first);
+    } catch (err) {
+      if (first) throw err;
+      // The old car is still on the platform: keep it and say what happened.
+      console.error(err);
+      this.hud.toast('Mashinani yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+    } finally {
+      if (!first) loader.classList.add('is-hidden');
+      this.busy = false;
+    }
+  }
+
+  async _swapCar(index, first) {
+    const config = CARS[index];
+    const loader = $('loader');
+    if (!first) {
+      // Switch the current car off first: no engine may keep running behind the loading screen.
+      this.throttleTarget = 0;
+      this._hornHeld = false;
+      this.audio.hardStop();
+      if (this.sim && this.sim.state !== 'off') {
+        this.sim.spec.stopTime = 0.25;
+        this.sim.stop();
+      }
+      loader.classList.remove('is-hidden');
+    }
+    setProgress(first ? 0.34 : 0.1, `${config.make} ${config.name} yuklanmoqda…`);
+
+    let modelPart = 0;
+    let soundPart = 0;
+    const base = first ? 0.34 : 0.1;
+    const report = () => setProgress(base + (1 - base - 0.04) * (modelPart * 0.7 + soundPart * 0.3));
+    const set = soundSet(config.audio);
+    const [car, sounds] = await Promise.all([
+      this.stage.setCar(config, (f) => {
+        modelPart = f;
+        report();
+      }),
+      set
+        ? loadSoundSet(set, assetUrl(`audio/${config.audio}`), (f) => {
+            soundPart = f;
+            report();
+          })
+        : null,
+    ]);
+
+    this.index = index;
+    this.config = config;
+    this.car = car;
+    this.sounds = sounds;
+    this.audio.setSounds(sounds);
+    this.throttleTarget = 0;
+
+    // The tachometer follows the real start take: its rpm profile comes with the sound set.
+    const spec = { ...config.drivetrain, wheelRadius: car.wheelRadius || config.drivetrain.wheelRadius };
+    if (set) {
+      spec.idleRpm = set.idleRpm;
+      const runAt = set.start.runAt;
+      // The tachometer follows the take up to the moment the engine answers the throttle.
+      const profile = set.start.profile;
+      const next = profile.findIndex(([t]) => t >= runAt);
+      let atRun = set.idleRpm;
+      if (next > 0) {
+        const [t0, v0] = profile[next - 1];
+        const [t1, v1] = profile[next];
+        atRun = v0 + ((v1 - v0) * (runAt - t0)) / (t1 - t0);
+      }
+      spec.startProfile = [...profile.filter(([t]) => t < runAt), [runAt, atRun]];
+    }
+    this.sim = new Drivetrain(spec);
+    this.sim.onEvent = (type, detail) => this.onSimEvent(type, detail);
+
+    car.setPaint(config.paint.options[0].hex, true);
+    this.hud.setCar({ ...config, audioCredit: set?.credit, hornCredit: set?.horn?.credit }, index, CARS.length, SHOT_ORDER);
+    // The address always names the car on the platform, so a copied link opens the same one.
+    const url = new URL(window.location.href);
+    url.searchParams.set('car', config.id);
+    window.history.replaceState(null, '', url);
+    document.title = `${config.make} ${config.name} · Car Show`;
+    this.hud.setTach(spec.redline);
+    this.hud.setMuted(this.muted);
+    this.view = 'hero';
+    this.applyInsets();
+    this.stage.rig.snapTo(this.stage.resolveShot(SHOTS.hero));
+    this.stage.invalidate();
+  }
+
+  applyInsets() {
+    const cockpit = $('cockpit');
+    if (!cockpit) return;
+    document.documentElement.style.setProperty('--cockpit-h', `${Math.round(cockpit.getBoundingClientRect().height + 14)}px`);
+    this.hud.fit();
+    this.stage.setInsets(this.hud.insets());
+  }
+
+  // --- controls -------------------------------------------------------------------------
+
+  async toggleEngine() {
+    const sim = this.sim;
+    if (!sim || this.busy) return;
+    if (sim.state === 'off') {
+      // The car answers at once; the sound joins as soon as the browser releases audio
+      // (normally a few milliseconds), at the matching point of the start take.
+      if (!sim.start()) return;
+      const pressed = performance.now();
+      if (!(await this.unlockAudio())) return; // no sound device: the car still runs, silently
+      if (this.sim === sim && (sim.state === 'starting' || sim.state === 'running')) {
+        this.audio.start((performance.now() - pressed) / 1000);
+        if (sim.state === 'running') this.audio.markRunning();
+      }
+    } else if (sim.state === 'running' || sim.state === 'starting') {
+      const lead = this.audio.stop() ?? 0.3;
+      sim.spec.stopTime = lead + 0.4;
+      sim.stop();
+    }
+  }
+
+  /** Audio may be created only inside a user gesture; every control that makes sound calls this. */
+  async unlockAudio() {
+    try {
+      await this.audio.unlock();
+      return true;
+    } catch (err) {
+      console.warn('[audio] not available:', err);
+      return false;
+    }
+  }
+
+  setThrottle(v) {
+    this.throttleTarget = v;
+    if (v > 0) {
+      if (this.sim?.state === 'off') this.hud.toast('Avval dvigatelni yoqing: START yoki E');
+      else this.audio.handover(); // ignored while the starter is still cranking
+    }
+  }
+
+  async shift(dir) {
+    const sim = this.sim;
+    if (!sim || this.busy) return;
+    await this.unlockAudio(); // so the lever clunks even before the engine was ever started
+    if (this.sim !== sim) return;
+    if (dir > 0) sim.shiftUp();
+    else sim.shiftDown();
+  }
+
+  async horn(on) {
+    this._hornHeld = on;
+    if (!on) {
+      this.audio.hornUp();
+      return;
+    }
+    if (!(await this.unlockAudio())) return;
+    this.audio.hornDown();
+    // Released while the browser was still opening audio: finish as a short honk, never stick on.
+    if (!this._hornHeld) this.audio.hornUp();
+  }
+
+  setView(name) {
+    if (!SHOTS[name]) return;
+    this.view = name;
+    this.hud.setView(name);
+    this.stage.rig.goTo(this.stage.resolveShot(SHOTS[name]), 1.5);
+  }
+
+  setPaint(i) {
+    const p = this.config.paint.options[i];
+    this.car.setPaint(p.hex);
+    this.hud.setPaint(i, p.name);
+    this.stage.invalidate();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.audio.setMuted(this.muted);
+    this.hud.setMuted(this.muted);
+  }
+
+  onSimEvent(type, detail) {
+    switch (type) {
+      case 'start':
+        this.car.kick(0.035); // the starter rocks the car on its mounts
+        break;
+      case 'running':
+        this.audio.markRunning();
+        if (this.throttleTarget > 0) this.audio.handover(); // the pedal was already down
+        this.car.setLights(true);
+        this.car.kick(-0.05, 0.012); // first combustion strokes
+        break;
+      case 'stop':
+        this.car.setLights(false);
+        break;
+      case 'off':
+        this.car.kick(0.03); // the engine shudders to rest
+        break;
+      case 'shift':
+        this.audio.shift(detail);
+        this.audio.handover();
+        break;
+      case 'shift-denied':
+        this.hud.toast('Bu tezlikda pastroq uzatmaga o‘tib bo‘lmaydi');
+        break;
+      default:
+        break;
+    }
+  }
+
+  // --- per frame ------------------------------------------------------------------------
+
+  frame(dt) {
+    const sim = this.sim;
+    if (!sim) return { active: false, wheelOmega: 0, rollTorque: 0, accel: 0 };
+    // Fixed sub-steps: the same physics at any frame rate.
+    let remaining = dt;
+    while (remaining > 1e-6) {
+      const step = Math.min(remaining, SIM_STEP);
+      sim.throttle = approach(sim.throttle, this.throttleTarget, 16, step);
+      sim.update(step);
+      remaining -= step;
+    }
+    if (sim.state === 'running' || sim.state === 'starting') {
+      // What the engine is doing right now, for the sound: a limiter cut and the torque cut of an
+      // upshift under power are a closed throttle for a moment; a downshift is a blip of it.
+      const dir = sim.shiftDir;
+      const cut = sim.state !== 'running' ? false : sim.limiting ? 'limiter' : dir > 0 && sim.throttle > 0.15 ? 'shift' : false;
+      const pull = dir < 0 ? Math.max(sim.load, 0.6) : sim.load;
+      this.audio.update(sim.rpm, pull, sim.spec.redline, cut, sim.throttle);
+    }
+    this.hud.update({
+      rpm: sim.rpm,
+      gear: sim.gear,
+      speedKmh: sim.speedKmh,
+      redline: sim.spec.redline,
+      state: sim.state,
+      shifting: sim.shifting,
+    });
+    return {
+      // The car reports its own motion (wheels, body, lamps); an idling engine alone changes
+      // nothing in the picture, so it must not keep the GPU drawing.
+      active: false,
+      wheelOmega: sim.wheelOmega,
+      rollTorque: sim.gear === 0 || sim.shifting ? sim.rpmRate / 9000 : sim.rpmRate / 26000,
+      accel: sim.accel,
+    };
+  }
+}
+
+async function boot() {
+  if (!supportsWebGL()) {
+    $('loader-text').textContent = 'Bu brauzer 3D (WebGL) ni qo‘llamaydi. Chrome, Edge yoki Safari ning yangi versiyasida oching.';
+    return;
+  }
+  const app = new App();
+  await app.init();
+  if (import.meta.env.DEV) {
+    const { installDevTools } = await import('./dev.js');
+    installDevTools(app);
+  }
+}
+
+boot().catch((err) => {
+  console.error(err);
+  $('loader-text').textContent = 'Yuklashda xatolik yuz berdi. Sahifani yangilab ko‘ring.';
+});

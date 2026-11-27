@@ -1,0 +1,311 @@
+{
+  "id": "aventador",
+  "credit": "Engine and horn: Lamborghini Aventador (2014), recorded by Pole Position Production · Sonniss #GameAudioGDC bundle",
+  "loops": [
+    {
+      "file": "loop_1019.mp3",
+      "rpm": 1019,
+      "loopStart": 0.06,
+      "loopEnd": 4.0626,
+      "levelDb": 0
+    },
+    {
+      "file": "loop_1145.mp3",
+      "rpm": 1145,
+      "loopStart": 0.06,
+      "loopEnd": 1.63235,
+      "levelDb": 2.5
+    },
+    {
+      "file": "loop_1560.mp3",
+      "rpm": 1560,
+      "loopStart": 0.06,
+      "loopEnd": 1.1369,
+      "levelDb": 4.3
+    },
+    {
+      "file": "loop_1617.mp3",
+      "rpm": 1617,
+      "loopStart": 0.06,
+      "loopEnd": 1.69302,
+      "levelDb": 3.1
+    },
+    {
+      "file": "loop_2081.mp3",
+      "rpm": 2081,
+      "loopStart": 0.06,
+      "loopEnd": 0.4636,
+      "levelDb": 9.3
+    },
+    {
+      "file": "loop_2503.mp3",
+      "rpm": 2503,
+      "loopStart": 0.06,
+      "loopEnd": 0.4914,
+      "levelDb": 9
+    },
+    {
+      "file": "loop_2997.mp3",
+      "rpm": 2997,
+      "loopStart": 0.06,
+      "loopEnd": 0.46037,
+      "levelDb": 3.4
+    },
+    {
+      "file": "loop_3501.mp3",
+      "rpm": 3501,
+      "loopStart": 0.06,
+      "loopEnd": 0.47127,
+      "levelDb": 5.8
+    },
+    {
+      "file": "loop_4003.mp3",
+      "rpm": 4003,
+      "loopStart": 0.06,
+      "loopEnd": 0.47971,
+      "levelDb": 7.9
+    },
+    {
+      "file": "loop_4497.mp3",
+      "rpm": 4497,
+      "loopStart": 0.06,
+      "loopEnd": 0.48694,
+      "levelDb": 8.4
+    },
+    {
+      "file": "loop_4993.mp3",
+      "rpm": 4993,
+      "loopStart": 0.06,
+      "loopEnd": 0.46856,
+      "levelDb": 14.2
+    },
+    {
+      "file": "loop_5509.mp3",
+      "rpm": 5509,
+      "loopStart": 0.06,
+      "loopEnd": 0.47387,
+      "levelDb": 14.7
+    },
+    {
+      "file": "loop_5987.mp3",
+      "rpm": 5987,
+      "loopStart": 0.06,
+      "loopEnd": 0.4809,
+      "levelDb": 16
+    },
+    {
+      "file": "loop_6502.mp3",
+      "rpm": 6502,
+      "loopStart": 0.06,
+      "loopEnd": 0.4845,
+      "levelDb": 14.8
+    },
+    {
+      "file": "loop_7000.mp3",
+      "rpm": 7000,
+      "loopStart": 0.06,
+      "loopEnd": 0.48854,
+      "levelDb": 15.6
+    },
+    {
+      "file": "loop_7416.mp3",
+      "rpm": 7416,
+      "loopStart": 0.06,
+      "loopEnd": 0.41598,
+      "levelDb": 16.2
+    }
+  ],
+  "loopsOff": [
+    {
+      "file": "off_3503.mp3",
+      "rpm": 3503,
+      "loopStart": 0.06,
+      "loopEnd": 0.4711,
+      "levelDb": -2
+    },
+    {
+      "file": "off_4000.mp3",
+      "rpm": 4000,
+      "loopStart": 0.06,
+      "loopEnd": 0.48002,
+      "levelDb": -1
+    },
+    {
+      "file": "off_4492.mp3",
+      "rpm": 4492,
+      "loopStart": 0.06,
+      "loopEnd": 0.48746,
+      "levelDb": 2.2
+    },
+    {
+      "file": "off_5004.mp3",
+      "rpm": 5004,
+      "loopStart": 0.06,
+      "loopEnd": 0.49165,
+      "levelDb": 5.2
+    },
+    {
+      "file": "off_5509.mp3",
+      "rpm": 5509,
+      "loopStart": 0.06,
+      "loopEnd": 0.4739,
+      "levelDb": 7.5
+    },
+    {
+      "file": "off_5993.mp3",
+      "rpm": 5993,
+      "loopStart": 0.06,
+      "loopEnd": 0.48052,
+      "levelDb": 7.4
+    },
+    {
+      "file": "off_6515.mp3",
+      "rpm": 6515,
+      "loopStart": 0.06,
+      "loopEnd": 0.48363,
+      "levelDb": 6.3
+    },
+    {
+      "file": "off_6980.mp3",
+      "rpm": 6980,
+      "loopStart": 0.06,
+      "loopEnd": 0.47263,
+      "levelDb": 7.7
+    }
+  ],
+  "pops": {
+    "rate": 26,
+    "burst": 16,
+    "shift": 1,
+    "limiter": 0.7,
+    "files": [
+      {
+        "file": "pop_01.mp3",
+        "levelDb": -2.6,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_02.mp3",
+        "levelDb": 5.5,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_03.mp3",
+        "levelDb": 6,
+        "trimDb": 0,
+        "duration": 0.107
+      },
+      {
+        "file": "pop_04.mp3",
+        "levelDb": 12.8,
+        "trimDb": 0,
+        "duration": 0.143
+      },
+      {
+        "file": "pop_05.mp3",
+        "levelDb": 13.4,
+        "trimDb": 0,
+        "duration": 0.141
+      },
+      {
+        "file": "pop_06.mp3",
+        "levelDb": 3.2,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_07.mp3",
+        "levelDb": 0.4,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_08.mp3",
+        "levelDb": 14.5,
+        "trimDb": 0,
+        "duration": 0.183
+      },
+      {
+        "file": "pop_09.mp3",
+        "levelDb": 13.2,
+        "trimDb": 0,
+        "duration": 0.135
+      },
+      {
+        "file": "pop_10.mp3",
+        "levelDb": -1.2,
+        "trimDb": 0,
+        "duration": 0.183
+      }
+    ],
+    "from": 0.36,
+    "quick": 0.22,
+    "peak": 14,
+    "gain": 2.4
+  },
+  "start": {
+    "file": "start.mp3",
+    "duration": 4.4,
+    "runAt": 1.7,
+    "profile": [
+      [
+        0,
+        0
+      ],
+      [
+        0.1,
+        230
+      ],
+      [
+        0.82,
+        270
+      ],
+      [
+        1.02,
+        1420
+      ],
+      [
+        1.5,
+        1150
+      ],
+      [
+        2.4,
+        1080
+      ],
+      [
+        4.4,
+        1160
+      ]
+    ]
+  },
+  "stop": {
+    "file": "stop.mp3",
+    "duration": 3,
+    "offAt": 1.36
+  },
+  "horn": {
+    "file": "horn.mp3",
+    "duration": 2.1,
+    "loopStart": 0.3,
+    "loopEnd": 0.65983,
+    "releaseAt": 1.84,
+    "credit": "Horn: Lamborghini Aventador, Pole Position Production"
+  },
+  "shifts": [
+    {
+      "file": "shift_1.mp3",
+      "duration": 0.6
+    },
+    {
+      "file": "shift_2.mp3",
+      "duration": 0.68
+    },
+    {
+      "file": "shift_3.mp3",
+      "duration": 0.42
+    }
+  ],
+  "idleRpm": 1019
+}

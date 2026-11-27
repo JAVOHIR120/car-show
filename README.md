@@ -1,0 +1,102 @@
+# Car Show
+
+Interactive 3D car show for the browser: pick a car on the turntable, start the engine, rev it,
+shift up and down, honk. Every sound is a real recording of a real car.
+
+## Run
+
+```
+npm install
+npm run dev      # http://127.0.0.1:5173
+npm run build    # static site in dist/ (deploy that folder; Vercel builds it by itself)
+```
+
+Controls: `E` engine, `↑` throttle, `↓` brake, `←` `→` gears, `H` horn, `M` mute, `1`-`7` camera,
+drag to orbit, wheel or pinch to zoom.
+
+## How it is put together
+
+| Part | File |
+|---|---|
+| Cars as data (model, paint, lights, wheels, gearbox, sound set) | `src/cars.js` |
+| Renderer, loop, car swap | `src/scene/stage.js` |
+| Real-photo light, polished floor with planar reflection, turntable, contact shadow | `src/scene/environment.js` |
+| Orbit camera with damping and authored shots | `src/scene/cameraRig.js` |
+| Car rig: normalising, wheel pivots, paint, lights, body reactions | `src/scene/carRig.js` |
+| Wheel axle fit from geometry (camber, toe, off-centre discs, spoke count) | `src/scene/wheelAxis.js` |
+| Wheel motion blur (sub-frame copies behind an ordered dither) | `src/scene/spinBlur.js` |
+| Engine and gearbox simulation | `src/sim/drivetrain.js` |
+| Sample-based engine sound, horn, shifts | `src/audio/engineAudio.js` |
+| Interface (dial, buttons, keyboard, touch) | `src/ui/hud.js` |
+
+three.js is pinned to 0.187.0. Tone mapping is `NeutralToneMapping` so paint colours stay true.
+
+## Wheels
+
+A wheel is never trusted as drawn. For each one the rig measures its real axis from the tyre
+geometry (models carry camber and toe), turns it about that axis only, and re-centres every
+ring-shaped part on it (the Aventador's brake discs were drawn 36 mm off centre). All four tyres
+are then put on the floor.
+
+A spinning wheel is drawn 8 times per frame at angles spread over the arc it travelled, and each
+pixel keeps one copy, so tread, bolts and lettering smear into streaks as in a photograph instead
+of jumping. The turn per frame is capped at 0.4 of a spoke period so the rim never appears to run
+backwards. Wheels hidden behind the body, and the floor mirror, draw a single copy.
+
+## Quality
+
+`high` (floor mirror, 2k light probe, wheel blur) is chosen from the device, not the window:
+phones and machines with under 4 cores or 4 GB get `low`. If frames run slow while the blur is
+on, the copies halve (8, 4, 2, off). Overrides: `?quality=low|high`, `?blur=1|2|4|8|16`.
+`?car=<id>` opens a given car; the address follows the car on the platform.
+
+Development checks live in `src/dev.js` (`window.__show`): `wheelRunout()`, `wheelParts()`,
+`spinStrip()`, `gpuTime()`, `layoutAudit()`, `audioProbe()`.
+
+## Adding a car
+
+1. Put the source GLB in `assets-src/models/<id>/` and run
+   `powershell -File tools/optimize-model.ps1 -In <src.glb> -Out public/models/<id>.glb`.
+2. Put the recordings in `assets-src/sounds/<id>/`, write `tools/audio/recipes/<id>.mjs`
+   (use `tools/audio/analyze.mjs`, `probe.mjs` and `envelope.mjs` to find the times and the firing
+   frequency), then `node tools/audio/build.mjs <id>` and `node tools/audio/verify-loops.mjs <id>`.
+3. Add an entry to `src/cars.js`.
+
+Before writing a recipe, trace the take with `node tools/audio/revs.mjs <file> <from> <to>` and
+fix its rev scale with something physical (a known idle speed, a gear and a road speed): a
+spectrogram shows the spacing of the engine's comb of lines, and which multiple of it is the
+firing frequency depends on the engine. The M4 recipe tells how this went wrong once.
+
+Each loop in a set carries `levelDb`, how loud that stretch really was in the take; the player
+follows that curve (compressed to 60 %, at most 14 dB) instead of inventing one.
+
+## How the engine sounds in every case
+
+- **Two layers.** `loops` are the engine pulling, `loopsOff` the engine on a closed throttle,
+  both cut from what was recorded (a ramp up and the same ramp coming back down). The throttle
+  moves the mix; nothing is filtered to fake a lifted pedal.
+- **Rev limiter and upshift.** Both are a closed throttle for a few hundredths of a second, so
+  the player dips into the closed-throttle layer for exactly that long. A downshift blips the
+  pulling layer.
+- **Exhaust pops** are cracks cut from the car's own take. A charge builds while the engine
+  pulls at high revs and is spent pop by pop when the throttle shuts, so a lift after a hard
+  pull crackles for a second and a lift after a gentle one stays silent. They are tuned
+  aggressive: played harder than recorded (`gain`), with a bang (two of the loudest cracks at
+  once, a little lower) when the throttle shuts after a hard pull, on every upshift under power
+  and on many limiter cuts. Per car in the recipe: `gain`, `rate`, `burst`, `peak`, `from`,
+  `quick`, `shift`, `limiter`. `node tools/audio/pops.mjs <take> <from> <to>` lists the
+  pops in a take.
+- **Output guard.** The cracks go around the limiter (a compressor would blunt them and duck the
+  engine behind each one) and meet the engine at a soft clipper, the last node: a straight line
+  below -3.1 dBFS, never past -0.9 dBFS however many cracks land together.
+- **Revs rise and fall at the car's own rate** (`revUpMax`, `revDownMax` in `src/cars.js`,
+  rpm per second). The M4's are measured on its recording.
+- **Start and stop** are the real takes; the tachometer follows the take's flare and then glides
+  to the idle.
+- `window.__show.soundCheck(rpmPerHz)` runs all of it and prints what it measured: spectral
+  lines against the tachometer, which layer plays, limiter cuts per second, the dip of an upshift.
+- `window.__show.popCheck()` (neutral) and `popCheck(true)` (in gear) log every crack fired and
+  read sample-exact peak meters: counts and timing per case, the loudest sample, samples over
+  full scale (must be 0), and no pop at all on a steady throttle or after a gentle rev.
+
+Licences and sources: see `CREDITS.md`.
