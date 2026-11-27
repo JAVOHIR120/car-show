@@ -43,7 +43,7 @@ free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2019, 2020).
 | `camaro-zl1` horn | Concept GT | Chevrolet Corvette C7 Z06 2016, horn |
 | gear shift | all | Ford LTD Crown Victoria 1990, gear shifter |
 
-Exhaust pops are the cars' own: cracks found in the same takes (6 for the M4, 10 for the
+Exhaust pops are the cars' own: cracks found in the same takes (3 for the M4: its take holds no more real ones; 10 for the
 Aventador, 12 for the Camaro ZL1) and lifted out of the engine sound around them by spectral
 subtraction (`tools/audio/pops.mjs`). Nothing in them is synthesised.
 

@@ -60,7 +60,10 @@ export default {
   ],
   // One crack as the throttle shuts at the top of a blip, sometimes a second: that is all this
   // car gives in the take, so the bank is small and the bursts are short.
-  pops: { src: 'ext', regions: [[20, 124]], count: 8, minExcess: 12, rate: 24, burst: 13, peak: 13, from: 0.38, quick: 0.24, shift: 1, limiter: 0.6, gain: 2.4, window: 26 },
+  // Only three real pops in this take (31.8, 46.3 and 76.3 s); the rest of what the finder
+  // reports here is the start of a blip or a tick at idle level. So the M4 crackles less
+  // densely than the other two: three samples cannot carry more without sounding like a loop.
+  pops: { src: 'ext', regions: [[20, 124]], count: 8, minExcess: 12, rate: 16, burst: 7, peak: 8, from: 0.38, quick: 0.26, shift: 1, limiter: 0.5, gain: 2.4 },
   // Real cold start: starter, catch, settle, then the exhaust flaps open into the full idle.
   start: {
     src: 'ext',

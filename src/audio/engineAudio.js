@@ -533,7 +533,10 @@ export class EngineAudio {
       const other = this.sounds.pops[(this.sounds.pops.indexOf(p) + 1 + Math.floor(Math.random() * Math.max(1, this.sounds.pops.length - 1))) % this.sounds.pops.length];
       play(other, 0.9 + Math.random() * 0.12, strength * 0.6 * jitter, start + 0.004 + Math.random() * 0.006, 0.4);
     } else {
-      play(p, 0.9 + Math.random() * 0.2, strength * jitter, start, 0.7); // no two cracks are the same size
+      // No two cracks are the same size or pitch. A small bank (the M4 has three real pops)
+      // gets a wider spread of pitch, so three samples do not read as three samples.
+      const spread = this.sounds.pops.length < 6 ? 0.3 : 0.2;
+      play(p, 1 - spread / 2 + Math.random() * spread, strength * jitter, start, 0.7);
     }
     this.popCount++;
     if (bang) this.bangCount = (this.bangCount ?? 0) + 1;

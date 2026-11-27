@@ -30,19 +30,37 @@ export function highPass(x, hz) {
 }
 
 /**
- * @returns {{t:number, excess:number, hfDb:number, fullDb:number, width:number}[]} pops in the
- *   mono signal x: time (s), how far above the running median (dB), peak levels, width (ms)
+ * @returns {{t:number, excess:number, hfDb:number, fullDb:number, width:number, stepHf:number,
+ *   stepFull:number}[]} candidates in the mono signal x: time (s), how far above the running
+ *   median (dB), peak levels, width (ms), and how far the level a fifth of a second later sits
+ *   above the level before (dB, band above 1.5 kHz and full band). A pop is a transient: the
+ *   level comes back. The start of a rev also jumps out of the running median, but it stays up
+ *   (see isRevOnset). "Later" is the quiet fifth of the frames 120 to 250 ms on, not their
+ *   median: after the first pop of a burst the level is up half the time, but it still falls
+ *   back between the pops, and after the start of a rev it never does.
  */
 export function findPops(x, { minExcess = 14, gap = 0.04 } = {}) {
   const hf = highPass(x, 1500);
   const hop = Math.round(0.002 * SR);
   const frames = Math.floor(x.length / hop);
   const e = new Float32Array(frames);
+  const eFull = new Float32Array(frames);
   for (let f = 0; f < frames; f++) {
     let s = 0;
-    for (let i = f * hop; i < (f + 1) * hop; i++) s += hf[i] * hf[i];
+    let sFull = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) {
+      s += hf[i] * hf[i];
+      sFull += x[i] * x[i];
+    }
     e[f] = 10 * Math.log10(s / hop + 1e-14);
+    eFull[f] = 10 * Math.log10(sFull / hop + 1e-14);
   }
+  const rankOf = (arr, a, b, share) => {
+    const w = Array.from(arr.subarray(Math.max(0, a), Math.min(frames, b))).sort((p, q) => p - q);
+    return w.length ? w[Math.floor((w.length - 1) * share)] : 0;
+  };
+  // the quiet fifth 120 to 250 ms after, against the median 120 to 12 ms before
+  const step = (arr, f) => rankOf(arr, f + 60, f + 125, 0.2) - rankOf(arr, f - 60, f - 6, 0.5);
   // running median over 0.4 s
   const R = 100;
   const base = new Float32Array(frames);
@@ -65,9 +83,80 @@ export function findPops(x, { minExcess = 14, gap = 0.04 } = {}) {
     const c = f * hop;
     let pk = 0;
     for (let i = Math.max(0, c - 960); i < Math.min(x.length, c + 960); i++) pk = Math.max(pk, Math.abs(x[i]));
-    out.push({ t: c / SR, excess: ex, hfDb: e[f], fullDb: 20 * Math.log10(pk + 1e-9), width: (b - a + 1) * 2 });
+    out.push({
+      t: c / SR,
+      excess: ex,
+      hfDb: e[f],
+      fullDb: 20 * Math.log10(pk + 1e-9),
+      width: (b - a + 1) * 2,
+      stepHf: step(e, f),
+      stepFull: step(eFull, f),
+    });
   }
   return out;
+}
+
+/**
+ * True when a candidate is the start of a rev and not a pop: the level stays up afterwards.
+ * (Found the hard way: two of the M4's "pops" were slices of a throttle blip, played as bangs.)
+ */
+export const isRevOnset = (p) => p.stepHf > 6;
+
+/**
+ * Where a crack really starts. The finder reports its loudest 2 ms; the crack may begin up to
+ * 15 ms earlier. Looks back in 1 ms steps for the first one 8 dB over the level before.
+ * @param {Float32Array} x mono signal
+ * @param {number} t the finder's time (s)
+ * @returns {number} sample index, 2 ms ahead of the onset
+ */
+export function refineOnset(x, t) {
+  const c = Math.round(t * SR);
+  const f1 = Math.round(0.001 * SR);
+  const a = Math.max(0, c - 80 * f1);
+  const hf = highPass(x.subarray(a, Math.min(x.length, c + 20 * f1)), 1500);
+  const at = (i) => {
+    let s = 0;
+    for (let k = i - a; k < i - a + f1; k++) s += (hf[k] ?? 0) * (hf[k] ?? 0);
+    return 10 * Math.log10(s / f1 + 1e-14);
+  };
+  let pkAt = c;
+  let pk = -999;
+  for (let i = c - 2 * f1; i < c + 6 * f1; i += f1) {
+    const v = at(i);
+    if (v > pk) [pk, pkAt] = [v, i];
+  }
+  const before = [];
+  for (let i = pkAt - 60 * f1; i < pkAt - 20 * f1; i += f1) if (i >= a + 20 * f1) before.push(at(i));
+  before.sort((p, q) => p - q);
+  const base = before.length ? before[before.length >> 1] : pk - 20;
+  let on = pkAt;
+  for (let i = pkAt; i > pkAt - 15 * f1 && i > a + 20 * f1; i -= f1) if (at(i) > base + 8) on = i;
+  return Math.max(0, on - 2 * f1);
+}
+
+/**
+ * Cut a sample where its own level has fallen for good (5 ms RMS under `floorDb` of its peak),
+ * with a short fade: what would linger after that is the engine the subtraction left in.
+ */
+export function trimTail(chs, floorDb = -24, fadeMs = 12) {
+  const n = chs[0].length;
+  const w = Math.round(0.005 * SR);
+  const env = [];
+  for (let i = 0; i + w <= n; i += w) {
+    let s = 0;
+    for (const c of chs) for (let k = i; k < i + w; k++) s += c[k] * c[k];
+    env.push(10 * Math.log10(s / (w * chs.length) + 1e-14));
+  }
+  const top = Math.max(...env);
+  let last = 0;
+  for (let i = 0; i < env.length; i++) if (env[i] >= top + floorDb) last = i;
+  const fade = Math.round((fadeMs / 1000) * SR);
+  const end = Math.min(n, (last + 1) * w + fade);
+  return chs.map((c) => {
+    const o = c.slice(0, end);
+    for (let i = 0; i < fade && i < o.length; i++) o[o.length - 1 - i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / fade);
+    return o;
+  });
 }
 
 if (process.argv[1] && process.argv[1].endsWith('pops.mjs')) {
@@ -169,9 +258,12 @@ function fft(re, im, inverse = false) {
  * @param {Float32Array[]} chs channels of a stretch that holds the pop
  * @param {number} on sample index where the crack starts
  * @param {number} len samples to keep after the onset
+ * @param {{over?: number, widen?: number}} [how] over: how many times the background is taken
+ *   off (more for a crack on a loud engine); widen: bins each background line is spread over
+ *   (more when the revs are moving fast)
  * @returns {Float32Array[]} the pop alone, faded at both ends
  */
-export function extractPop(chs, on, len) {
+export function extractPop(chs, on, len, { over = 1.6, widen = 2 } = {}) {
   const N = 1024;
   const H = 256;
   const lead = Math.round(0.14 * SR);
@@ -205,7 +297,7 @@ export function extractPop(chs, on, len) {
     const wide = new Float64Array(N / 2 + 1);
     for (let k = 0; k <= N / 2; k++) {
       let m = 0;
-      for (let d = -2; d <= 2; d++) m = Math.max(m, bg[Math.min(N / 2, Math.max(0, k + d))]);
+      for (let d = -widen; d <= widen; d++) m = Math.max(m, bg[Math.min(N / 2, Math.max(0, k + d))]);
       wide[k] = m;
     }
     const y = new Float64Array(x.length + N);
@@ -215,7 +307,7 @@ export function extractPop(chs, on, len) {
       const im = ims[f];
       for (let k = 0; k <= N / 2; k++) {
         const mag = Math.hypot(re[k], im[k]) + 1e-12;
-        const g = Math.sqrt(Math.max(0, 1 - Math.pow((1.6 * wide[k]) / mag, 2)));
+        const g = Math.sqrt(Math.max(0, 1 - Math.pow((over * wide[k]) / mag, 2)));
         re[k] *= g;
         im[k] *= g;
         if (k > 0 && k < N / 2) {

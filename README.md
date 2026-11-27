@@ -95,6 +95,12 @@ follows that curve (compressed to 60 %, at most 14 dB) instead of inventing one.
   and on many limiter cuts. Per car in the recipe: `gain`, `rate`, `burst`, `peak`, `from`,
   `quick`, `shift`, `limiter`. `node tools/audio/pops.mjs <take> <from> <to>` lists the
   pops in a take.
+- **What counts as a pop.** The finder (`tools/audio/pops.mjs`) looks for jumps above 1.5 kHz, and
+  the start of a throttle blip is one too. A pop is a transient: a fifth of a second later the
+  level is back down (between the pops of a burst as well); after the start of a rev it never
+  is. `isRevOnset` drops those. `node tools/audio/pop-audit.mjs <set>` then says, for every
+  sample that was built, where its energy sits and how impulsive it is: a sample whose energy
+  arrives at the end of the file is not a pop.
 - **Output guard.** The cracks go around the limiter (a compressor would blunt them and duck the
   engine behind each one) and meet the engine at a soft clipper, the last node: a straight line
   below -3.1 dBFS, never past -0.9 dBFS however many cracks land together.

@@ -133,49 +133,31 @@
   ],
   "pops": {
     "gain": 2.4,
-    "rate": 24,
-    "burst": 13,
-    "peak": 13,
+    "rate": 16,
+    "burst": 7,
+    "peak": 8,
     "from": 0.38,
-    "quick": 0.24,
+    "quick": 0.26,
     "shift": 1,
-    "limiter": 0.6,
+    "limiter": 0.5,
     "files": [
       {
         "file": "pop_01.mp3",
-        "levelDb": 10.3,
+        "levelDb": 16.4,
         "trimDb": 0,
-        "duration": 0.061
+        "duration": 0.057
       },
       {
         "file": "pop_02.mp3",
-        "levelDb": -10,
-        "trimDb": 2.8,
-        "duration": 0.183
+        "levelDb": 12.6,
+        "trimDb": 0,
+        "duration": 0.057
       },
       {
         "file": "pop_03.mp3",
-        "levelDb": -9.9,
+        "levelDb": 8.4,
         "trimDb": 0,
-        "duration": 0.183
-      },
-      {
-        "file": "pop_04.mp3",
-        "levelDb": 12.1,
-        "trimDb": 0,
-        "duration": 0.183
-      },
-      {
-        "file": "pop_05.mp3",
-        "levelDb": -5.1,
-        "trimDb": 0,
-        "duration": 0.055
-      },
-      {
-        "file": "pop_06.mp3",
-        "levelDb": -2.3,
-        "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.127
       }
     ]
   },

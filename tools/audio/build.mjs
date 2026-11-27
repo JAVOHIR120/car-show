@@ -6,7 +6,7 @@ import { writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decode, mono, trackPeriod, trackComb, flatten, makeLoop, fadeEdges, rmsDb, peak, gain, writeMp3, SR } from './lib.mjs';
-import { findPops, extractPop, isClipped } from './pops.mjs';
+import { findPops, extractPop, isClipped, isRevOnset, refineOnset, trimTail } from './pops.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const id = process.argv[2];
@@ -85,30 +85,46 @@ set.loops.sort((a, b) => a.rpm - b.rpm);
 if (recipe.pops) {
   const P = recipe.pops;
   const found = [];
+  const dropped = { 'start of a rev': 0, 'on the tail of another': 0, clipped: 0, 'engine left in': 0 };
   for (const [from, to] of P.regions) {
     const chs = decode(src(P.src), from, to, 2);
     const x = mono(chs);
-    const pops = findPops(x, { minExcess: P.minExcess ?? 16 });
+    // the starts of revs are taken out first, so they do not shorten the real pops next to them
+    const all = findPops(x, { minExcess: P.minExcess ?? 16 });
+    const pops = all.filter((p) => !isRevOnset(p));
+    dropped['start of a rev'] += all.length - pops.length;
     for (let i = 0; i < pops.length; i++) {
       const p = pops[i];
-      const on = Math.round(p.t * SR) - Math.round(0.006 * SR);
+      const on = refineOnset(x, p.t);
       const next = i + 1 < pops.length ? pops[i + 1].t - p.t : 9;
       const prev = i > 0 ? p.t - pops[i - 1].t : 9;
-      if (prev < 0.035) continue; // rides on the tail of the one before
+      if (prev < 0.035) {
+        dropped['on the tail of another']++;
+        continue;
+      }
       const len = Math.round(Math.min(0.18, Math.max(0.05, next - 0.008)) * SR);
       if (on < 0.17 * SR || on + len + 0.07 * SR > x.length) continue;
-      if (isClipped(chs, on, Math.round(0.05 * SR))) continue; // the recorder ran out of range
-      const out = extractPop(chs, on, len);
+      if (isClipped(chs, on, Math.round(0.05 * SR))) {
+        dropped.clipped++; // the recorder ran out of range
+        continue;
+      }
+      const out = trimTail(extractPop(chs, on, len));
       const m = mono(out);
       const pre = Math.round(0.003 * SR);
       const body = rmsDb(m, pre, Math.min(m.length, pre + Math.round(0.03 * SR)));
       const leak = rmsDb(m, 0, pre); // what is left before the crack: should be far below it
+      // (Taking the background off harder does not rescue a crack on a loud, moving engine:
+      // tried on the M4's at 38.6 s, what came out was a 1 ms click.)
+      if (body - leak < 10) {
+        dropped['engine left in']++;
+        continue;
+      }
       found.push({ at: from + p.t, excess: p.excess, out, body, leak, seconds: m.length / SR });
     }
   }
   // Keep the cracks one would hear: clean, and within 18 dB of the loudest clean one (the rest
   // are ticks at idle level).
-  const clean = found.filter((f) => f.body - f.leak >= 10);
+  const clean = found;
   const loudest = Math.max(...clean.map((f) => f.body));
   const best = clean
     .filter((f) => f.body >= loudest - (P.window ?? 18))
@@ -134,7 +150,9 @@ if (recipe.pops) {
       `pop ${String(i + 1).padStart(2)}  at ${f.at.toFixed(2)}s  +${f.excess.toFixed(0)} dB over the engine  ${(f.seconds * 1000).toFixed(0)} ms  level ${levelDb.toFixed(1)} dB  clean by ${(f.body - f.leak).toFixed(0)} dB`,
     );
   }
-  report.push(`pops: ${best.length} kept of ${found.length} usable`);
+  report.push(
+    `pops: ${best.length} kept of ${found.length} usable; dropped: ${Object.entries(dropped).map(([k, v]) => `${v} ${k}`).join(', ')}`,
+  );
 }
 
 // --- one-shots, level matched to the idle loop -----------------------------------------
