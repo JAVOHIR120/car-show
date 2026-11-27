@@ -3,13 +3,22 @@
 Interactive 3D car show for the browser: pick a car on the turntable, start the engine, rev it,
 shift up and down, honk. Every sound is a real recording of a real car.
 
+**Live: https://javohir120.github.io/car-show/**
+
 ## Run
 
 ```
 npm install
 npm run dev      # http://127.0.0.1:5173
-npm run build    # static site in dist/ (deploy that folder; Vercel builds it by itself)
+npm run build    # static site in dist/
 ```
+
+## Deploy
+
+Every push to `main` builds the site on GitHub Actions and publishes `dist/` to GitHub Pages
+(`.github/workflows/deploy.yml`). The build uses relative addresses (`base: './'` in
+`vite.config.js`), so it runs from a domain root and from a sub-folder alike. Files from `public/`
+are addressed through `src/assetUrl.js`, never with a bare leading `/`.
 
 Controls: `E` engine, `↑` throttle, `↓` brake, `←` `→` gears, `H` horn, `M` mute, `1`-`7` camera,
 drag to orbit, wheel or pinch to zoom.
