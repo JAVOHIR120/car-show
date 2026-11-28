@@ -87,6 +87,15 @@ paid product). To use the site commercially, remove `registan.glb`, `bibixonim.g
   gas pipes on the yard walls, the grass verges and aryks of the main streets. The facades,
   windows and doors of ordinary buildings are drawn (`src/ride/textures.js`) over photographed
   brick and plaster, not photographed themselves. The ground is flat.
+- **Changed from the map, matched against photographs** (Wikimedia Commons, used only to compare,
+  not shipped) and aerial imagery (Esri World Imagery, viewed only): the square of the Amir Temur
+  statue (granite, fountain channel with its jets, lawn, flowerbeds, podium; the map has the
+  statue as a point) as `File:Bustonsaroy Street, Samarkand.jpg` (2019) shows it; the outline of
+  the Samarkand State Institute of Foreign Languages, which the map has about 20 m out of place,
+  and its front (pavilions, columns, portico, name); the paved start of the boulevard's alleys
+  with its sign (`File:University Avenue alley 122.jpg`). Two paths across the statue's lawn, the
+  footway round it and a lane across the institute's end are left out: the photographs show
+  none there.
 
 ### Monuments: real photogrammetry scans
 

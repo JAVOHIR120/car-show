@@ -22,6 +22,10 @@ const Grade = {
     vignette: { value: 0.28 },
     grain: { value: 0.014 },
     seed: { value: 0 },
+    // the sky only (where nothing was drawn): the deep blue of a clear day over Samarkand
+    tDepth: { value: null },
+    skySaturation: { value: 1.75 },
+    skyGain: { value: 0.9 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -36,12 +40,18 @@ const Grade = {
     uniform float vignette;
     uniform float grain;
     uniform float seed;
+    uniform sampler2D tDepth;
+    uniform float skySaturation;
+    uniform float skyGain;
     varying vec2 vUv;
     float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) + seed ) * 43758.5453 ); }
     void main() {
       vec4 c = texture2D( tDiffuse, vUv );
       float l = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
       c.rgb = max( mix( vec3( l ), c.rgb, saturation ), 0.0 ) * tint;
+      float sky = step( 0.99999, texture2D( tDepth, vUv ).x );
+      float ls = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      c.rgb = mix( c.rgb, max( mix( vec3( ls ), c.rgb, skySaturation ), 0.0 ) * skyGain, sky );
       vec2 d = vUv - 0.5;
       c.rgb *= 1.0 - vignette * dot( d, d ) * 2.0;
       c.rgb *= 1.0 + ( hash( vUv * 1024.0 ) - 0.5 ) * grain;
@@ -90,6 +100,7 @@ export function createPost(renderer, scene, camera) {
       ao.gtaoMaterial.uniforms.tDepth.value = depth;
       ao.pdMaterial.uniforms.tDepth.value = depth;
       grade.uniforms.seed.value = (grade.uniforms.seed.value + 0.618) % 16;
+      grade.uniforms.tDepth.value = depth;
       composer.render();
     },
     dispose() {

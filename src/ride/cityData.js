@@ -37,7 +37,7 @@ function readPoly(a, at) {
 
 export const BUILDING = { house: 0, block: 1, civic: 2, historic: 3, shed: 4, church: 5 };
 export const ROAD = { primary: 0, secondary: 1, tertiary: 2, residential: 3, service: 4, pedestrian: 5, footway: 6, steps: 7 };
-export const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6, fountain: 7 };
+export const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6, fountain: 7, lawn: 8, granite: 9, paved: 10 };
 export const SHAPE = { box: 0, drum: 1, minaret: 2 };
 
 export async function loadCity(url) {
@@ -49,7 +49,7 @@ export async function loadCity(url) {
     bounds: { minX, minZ, maxX, maxZ },
     names: raw.names,
     spawn: { x: raw.spawn.x * M, z: raw.spawn.z * M, heading: raw.spawn.heading, street: raw.spawn.street },
-    buildings: raw.buildings.map((b) => ({ kind: b[0], h: b[1] * M, seed: b[2], hasParts: (b[3] & 1) === 1, neo: (b[3] & 2) === 2, ...readPoly(b, 4) })),
+    buildings: raw.buildings.map((b) => ({ kind: b[0], h: b[1] * M, seed: b[2], hasParts: (b[3] & 1) === 1, neo: (b[3] & 2) === 2, hip: (b[3] & 4) === 4, ...readPoly(b, 4) })),
     parts: raw.parts.map((p) => ({ kind: p[0], shape: p[1], h: p[2] * M, minH: p[3] * M, portal: p[4], ...readPoly(p, 5) })),
     domes: raw.domes.map((d) => ({ x: d[0] * M, z: d[1] * M, r: d[2] * M, base: d[3] * M, top: d[4] * M, ribbed: d[5] === 1 })),
     roads: raw.roads.map((r) => ({ kind: r[0], width: r[1] * M, name: r[2], oneway: r[3] === 1, pts: readRing(r, 4).ring })),
@@ -60,6 +60,10 @@ export async function loadCity(url) {
     lamps: Float32Array.from(raw.lamps, (v, i) => (i % 3 === 2 ? (v * Math.PI) / 1800 : v * M)),
     crossings: Float32Array.from(raw.crossings, (v, i) => (i % 4 === 2 ? (v * Math.PI) / 1800 : v * M)),
     sights: raw.sights.map((s) => ({ name: s[0], x: s[1] * M, z: s[2] * M, rank: s[3] })),
+    // the statue's square: its fountain channel, flowerbeds and podium (angles in decidegrees)
+    channels: (raw.channels ?? []).map((c) => ({ cx: c[0] * M, cz: c[1] * M, r0: c[2] * M, r1: c[3] * M, a0: (c[4] * Math.PI) / 1800, a1: (c[5] * Math.PI) / 1800 })),
+    beds: (raw.beds ?? []).map((b) => ({ cx: b[0] * M, cz: b[1] * M, a0: (b[2] * Math.PI) / 1800, a1: (b[3] * Math.PI) / 1800, rs: b[4] * M, re: b[5] * M, w: b[6] * M })),
+    podiums: (raw.podiums ?? []).map((p) => ({ x: p[0] * M, z: p[1] * M, w: p[2] * M, d: p[3] * M, h: p[4] * M, angle: (p[5] * Math.PI) / 1800, stone: p[6] ?? 0 })),
   };
 }
 

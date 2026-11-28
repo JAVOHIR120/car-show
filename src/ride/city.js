@@ -16,6 +16,7 @@ import {
   CylinderGeometry,
   DataTexture,
   DirectionalLight,
+  DoubleSide,
   EquirectangularReflectionMapping,
   Float32BufferAttribute,
   Fog,
@@ -76,7 +77,7 @@ const GARDEN_WALL = new Color('#d6cab3');
 const CITY_WALL = new Color('#b89a6c');
 const WHITE = new Color('#ffffff');
 // real asphalt, a shade apart by the class of road (fresh on the main streets, bleached in the lanes)
-const ASPHALT_TINT = [new Color(0.4, 0.41, 0.44), new Color(0.43, 0.44, 0.47), new Color(0.47, 0.48, 0.51), new Color(0.56, 0.57, 0.58), new Color(0.64, 0.63, 0.61)];
+const ASPHALT_TINT = [new Color(0.23, 0.235, 0.26), new Color(0.24, 0.245, 0.27), new Color(0.25, 0.255, 0.28), new Color(0.36, 0.365, 0.38), new Color(0.46, 0.455, 0.44)];
 const GREEN = { [AREA.park]: new Color('#b6e08a'), [AREA.wood]: new Color('#b9c79a'), [AREA.pitch]: new Color('#d8f0b0'), [AREA.grave]: new Color('#e6e0c0') };
 const PAINT = new Color('#ecebe4');
 // courtyard walls: whitewash, cream, clay, bare render; and the painted steel of their gates
@@ -98,11 +99,38 @@ const FENCE_WHITE = new Color('#f3f1ea');
 const FENCE_PLINTH = new Color('#7c3428');
 // the university's white stone and its grey roof
 const NEO_WHITE = new Color('#f3efe5');
-const NEO_ROOF = new Color('#9aa1a7');
+const NEO_ROOF = new Color('#7d858c');
 const NEO_BRONZE = new Color('#a8854f');
 const FENCE_BLACK = new Color('#1d1e1f');
 const BENCH_WOOD = new Color('#7a5236');
 const LANTERN_GLASS = new Color('#f4ead0');
+// the statue's square and the institute across from it: the channel's dark granite rim and white
+// marble wall, the podium's red-brown granite, the watered lawn, the steps, the maroon railings,
+// the cream of the walls and the terracotta of the ground floor
+const GRANITE_DARK = new Color('#4c4846');
+// marble and the jets' white take more than full white: they stay white in shade and under AgX
+const MARBLE = new Color(1.45, 1.45, 1.4);
+const PODIUM = new Color('#8c5c4c');
+const LAWN = new Color('#62c24c');
+const STEP = new Color('#d8d2c6');
+const RAIL = new Color('#6e2f2a');
+const NEO_CREAM = new Color('#ead39a');
+const TERRACOTTA = new Color('#d48c5c');
+const SIGN_BROWN = new Color('#7a3e26');
+
+/** The four corners of a podium (x, z, width, depth, angle) as a flat ring. */
+function podiumRing(p) {
+  const c = Math.cos(p.angle);
+  const s = Math.sin(p.angle);
+  const out = new Float32Array(8);
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i) => {
+    const u = (a * p.w) / 2;
+    const v = (b * p.d) / 2;
+    out[i * 2] = p.x + u * c - v * s;
+    out[i * 2 + 1] = p.z + u * s + v * c;
+  });
+  return out;
+}
 
 /**
  * An upright slab from a to b (a wall, a gate, a canopy): both faces and the top, and the
@@ -500,8 +528,11 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
   const LAYERS = {
     green: { mat: layer(1, { ...S.grass, vertexColors: true, roughness: 0.97 }), order: 1, colors: true },
     water: { mat: layer(2, { color: '#3c6c78', roughness: 0.07 }), order: 2 },
+    pool: { mat: layer(2, { color: '#414d49', roughness: 0.16 }), order: 2 },
     flowers: { mat: layer(2, { map: T.flowers, roughness: 0.85 }), order: 2 },
+    beds: { mat: layer(2, { map: T.beds, roughness: 0.85 }), order: 2 },
     plaza: { mat: layer(3, { ...S.plaza, roughness: 0.86 }), order: 3 },
+    granite: { mat: layer(3, { ...S.pavers, color: '#ffd2bd', roughness: 0.55 }), order: 3 },
     paving: { mat: layer(4, { ...S.pavers, roughness: 0.9 }), order: 4 },
     verge: { mat: layer(5, { ...S.grass, vertexColors: true, roughness: 0.97 }), order: 5, colors: true },
     aryk: { mat: layer(6, { color: '#2c2a25', roughness: 0.6 }), order: 6 },
@@ -543,7 +574,8 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.52 })),
     yard: own(new MeshStandardMaterial({ map: T.plaster, normalMap: S.wall.normalMap, vertexColors: true, roughness: 0.95 })),
     yardBrick: own(new MeshStandardMaterial({ ...S.brick, vertexColors: true, roughness: 0.92 })),
-    jets: own(new MeshBasicMaterial({ color: '#f2f8fc', transparent: true, opacity: 0.38, depthWrite: false })),
+    jets: own(new MeshBasicMaterial({ color: new Color(2.3, 2.4, 2.5), alphaMap: T.jet, transparent: true, depthWrite: false, side: DoubleSide })),
+    sign: own(new MeshStandardMaterial({ map: T.sign, alphaTest: 0.45, roughness: 0.42, metalness: 0.55 })),
     kerbStone: own(new MeshStandardMaterial({ map: T.kerbStripe, roughness: 0.78 })),
     gate: own(new MeshStandardMaterial({ map: T.gate, vertexColors: true, roughness: 0.5, metalness: 0.35 })),
   };
@@ -634,6 +666,9 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         walls: [],
         trees: [],
         lamps: [],
+        channels: [],
+        beds: [],
+        podiums: [],
         built: null,
       };
       cells.set(key, c);
@@ -692,6 +727,24 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
   for (const node of nodes.values()) if (!straight(node) && !inScan(node.x, node.z)) cellAt(node.x, node.z).nodes.push(node);
   for (let i = 0; i < data.crossings.length; i += 4) {
     if (!inScan(data.crossings[i], data.crossings[i + 1])) cellAt(data.crossings[i], data.crossings[i + 1]).crossings.push(i);
+  }
+  // the statue's square: its channel's wall and the podium stop the car
+  const nearSquare = (x, z, r) => data.channels.some((c) => Math.hypot(c.cx - x, c.cz - z) < r);
+  for (const c of data.channels) {
+    cellAt(c.cx, c.cz).channels.push(c);
+    const steps = Math.max(2, Math.ceil(((c.a1 - c.a0) * c.r1) / 2));
+    const pts = new Float32Array((steps + 1) * 2);
+    for (let k = 0; k <= steps; k++) {
+      const a = c.a0 + ((c.a1 - c.a0) * k) / steps;
+      pts[k * 2] = c.cx + Math.cos(a) * (c.r1 - 0.15);
+      pts[k * 2 + 1] = c.cz + Math.sin(a) * (c.r1 - 0.15);
+    }
+    index.addLine(pts);
+  }
+  for (const bd of data.beds) cellAt(bd.cx, bd.cz).beds.push(bd);
+  for (const p of data.podiums) {
+    cellAt(p.x, p.z).podiums.push(p);
+    index.addRing(podiumRing(p));
   }
   // no trees placed by rule in a monument's grounds: within 14 m of a scan there are none
   const nearScan = (x, z) => {
@@ -843,6 +896,53 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
    * A raised kerb along a main street, 16 cm, painted black and white a metre at a time, as
    * Samarkand paints them. It stops where another street opens off this one.
    */
+  /**
+   * Split one side of a street into runs: tight where a wall or a building stands within `far`
+   * metres of the centre line (looking out from `near`), open elsewhere. Sampled every 3 m.
+   */
+  function sideRuns(p, side, near, far) {
+    const off = offsets(p);
+    const n = p.length / 2;
+    const runs = [];
+    let cur = null;
+    const add = (x, z, tight) => {
+      if (!cur || cur.tight !== tight) {
+        const last = cur ? cur.pts.slice(-2) : null;
+        cur = { tight, pts: last ? [...last] : [] };
+        runs.push(cur);
+      }
+      cur.pts.push(x, z);
+    };
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2];
+      const az = p[i * 2 + 1];
+      const len = Math.hypot(p[i * 2 + 2] - ax, p[i * 2 + 3] - az);
+      const ox = off[i * 2] * side;
+      const oz = off[i * 2 + 1] * side;
+      const steps = Math.max(1, Math.ceil(len / 3));
+      for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
+        const x = ax + ((p[i * 2 + 2] - ax) * k) / steps;
+        const z = az + ((p[i * 2 + 3] - az) * k) / steps;
+        const tight = index.sight(x + ox * near, z + oz * near, x + ox * far, z + oz * far) < 1;
+        add(x, z, tight);
+      }
+    }
+    return runs.filter((r) => r.pts.length >= 4);
+  }
+
+  /** Which side of a street (-1, 1) faces the statue's square, when it runs round it; else 0. */
+  function squareSide(p, half) {
+    const sq = data.channels[0];
+    if (!sq) return 0;
+    const m = Math.floor(p.length / 4);
+    const x = p[m * 2];
+    const z = p[m * 2 + 1];
+    if (Math.hypot(x - sq.cx, z - sq.cz) > 75) return 0;
+    const off = offsets(p);
+    const d = (s) => Math.hypot(x + off[m * 2] * s * (half + 4) - sq.cx, z + off[m * 2 + 1] * s * (half + 4) - sq.cz);
+    return d(1) < d(-1) ? 1 : -1;
+  }
+
   function kerbStones(batch, r, shift) {
     const p = r.pts;
     const off = offsets(p);
@@ -876,26 +976,27 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
   }
 
   /**
-   * A Soviet neoclassical front, as the main building of Samarkand State University: the facade
-   * sheet (textures.js) round the walls, a white cornice and band standing out of them, a flat
-   * grey roof, and on the longest front (50 m or more) a portico: the ground floor brought
-   * forward as a podium, six white columns through the two upper storeys, an entablature and a
-   * pediment with a bronze emblem.
+   * A Soviet neoclassical building, matched against a photograph of the Samarkand State Institute
+   * of Foreign Languages: the facade sheet (textures.js) round the walls, a white cornice and a
+   * band over the ground floor, a grey metal hipped roof; and on the longest front (50 m or more)
+   * the composition of the photograph. A pavilion at each end brought forward under a pediment
+   * with a medallion, rusticated white corners and two columns; between them a colossal white
+   * column on every bay; in the middle a portico: a terrace reached by two flights of steps along
+   * the front, six free columns, a deep entablature with the institute's name and a pediment.
    */
   function neoclassical(B, bd) {
     const ring = bd.outer;
     const n = ring.length / 2;
     const h = bd.h;
     const sign = ringArea(ring) > 0 ? 1 : -1;
+    const GROUND = (h * 4.6) / 15; // the top of the ground floor on the facade sheet
+    const ENT = (h * 13.4) / 15; // the foot of the entablature
     let longest = -1;
     let longLen = 0;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const len = Math.hypot(ring[j * 2] - ring[i * 2], ring[j * 2 + 1] - ring[i * 2 + 1]);
-      if (len > longLen) {
-        longLen = len;
-        longest = i;
-      }
+      if (len > longLen) [longLen, longest] = [len, i];
     }
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
@@ -910,71 +1011,263 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const nx = uz * sign;
       const nz = -ux * sign;
       const at = (t, d) => [ax + ux * t + nx * d, az + uz * t + nz * d];
+      const main = i === longest && longLen >= 50;
+      // bays of about 2.45 m on the main front (a column on each), 3 m elsewhere
+      const bays = Math.max(1, Math.round(len / (main ? 2.45 : 3)));
+      const bw = len / bays;
       const w = B.neo;
       const base = w.vertexCount;
-      const u1 = Math.max(0.3, len / 4.2);
       w.v(ax, 0, az, nx, 0, nz, 0, 0, WHITE);
-      w.v(bx, 0, bz, nx, 0, nz, u1, 0, WHITE);
-      w.v(bx, h, bz, nx, 0, nz, u1, 1, WHITE);
+      w.v(bx, 0, bz, nx, 0, nz, bays, 0, WHITE);
+      w.v(bx, h, bz, nx, 0, nz, bays, 1, WHITE);
       w.v(ax, h, az, nx, 0, nz, 0, 1, WHITE);
       if (sign > 0) w.quad(base, base + 3, base + 2, base + 1);
       else w.quad(base, base + 1, base + 2, base + 3);
       // the cornice (0.65 m out) and the band over the ground floor, run on past the corners
-      const [c0x, c0z] = at(-0.65, 0.3);
-      const [c1x, c1z] = at(len + 0.65, 0.3);
-      slab(B.yard, c0x, c0z, c1x, c1z, h - 0.42, h + 0.12, 0.7, NEO_WHITE, { under: true });
-      const [b0x, b0z] = at(-0.12, 0.06);
-      const [b1x, b1z] = at(len + 0.12, 0.06);
-      slab(B.yard, b0x, b0z, b1x, b1z, 4.6, 5.0, 0.22, NEO_WHITE, { under: true });
-      if (i !== longest || longLen < 50) continue;
-      // the portico, in the middle of the longest front
-      const mid = len / 2;
-      const span = Math.min(17, len * 0.28);
-      const out = 3.5;
-      const [p0x, p0z] = at(mid - span / 2 - 1.4, out / 2);
-      const [p1x, p1z] = at(mid + span / 2 + 1.4, out / 2);
-      slab(B.neo, p0x, p0z, p1x, p1z, 0, 4.6, out, WHITE, { uv: [0, (span + 2.8) / 4.2, 0, 4.6 / 15] });
-      for (let k = 0; k < 6; k++) {
-        const [cx, cz] = at(mid - span / 2 + (k * span) / 5, out - 0.75);
-        column(B.roof, cx, cz, 4.6, h - 1.55, 0.42, NEO_WHITE);
+      slab(B.yard, ...at(-0.65, 0.3), ...at(len + 0.65, 0.3), h - 0.42, h + 0.12, 0.7, NEO_WHITE, { under: true });
+      slab(B.yard, ...at(-0.12, 0.06), ...at(len + 0.12, 0.06), GROUND, GROUND + 0.4, 0.22, NEO_WHITE, { under: true });
+      if (main) {
+        // its layout runs from the end nearer the statue's square
+        const sq = data.channels[0];
+        const fromEnd = !!sq && Math.hypot(bx - sq.cx, bz - sq.cz) < Math.hypot(ax - sq.cx, az - sq.cz);
+        mainFront(B, at, len, bw, bays, nx, nz, h, GROUND, ENT, sign, fromEnd);
       }
-      const [e0x, e0z] = at(mid - span / 2 - 1.2, out / 2);
-      const [e1x, e1z] = at(mid + span / 2 + 1.2, out / 2);
-      slab(B.yard, e0x, e0z, e1x, e1z, h - 1.55, h - 0.1, out + 0.1, NEO_WHITE, { under: true });
-      // the pediment: a triangle on the entablature, its two roof slopes
-      const y0 = h - 0.1;
-      const top = h + 2.7;
-      const L = at(mid - span / 2 - 1.2, out + 0.05);
-      const R = at(mid + span / 2 + 1.2, out + 0.05);
-      const M = at(mid, out + 0.05);
-      const Lb = at(mid - span / 2 - 1.2, 0);
-      const Rb = at(mid + span / 2 + 1.2, 0);
-      const Mb = at(mid, 0);
-      const y = B.yard;
-      let v0 = y.vertexCount;
-      y.v(L[0], y0, L[1], nx, 0, nz, 0, 0, NEO_WHITE);
-      y.v(R[0], y0, R[1], nx, 0, nz, 1, 0, NEO_WHITE);
-      y.v(M[0], top, M[1], nx, 0, nz, 0.5, 0.5, NEO_WHITE);
-      triFacing(y, v0, v0 + 1, v0 + 2, nx, 0, nz);
-      for (const [p, q] of [[L, Lb], [R, Rb]]) {
-        v0 = y.vertexCount;
-        y.v(p[0], y0 - 0.05, p[1], 0, 1, 0, 0, 0, NEO_ROOF);
-        y.v(q[0], y0 - 0.05, q[1], 0, 1, 0, 0, 1, NEO_ROOF);
-        y.v(Mb[0], top + 0.05, Mb[1], 0, 1, 0, 1, 1, NEO_ROOF);
-        y.v(M[0], top + 0.05, M[1], 0, 1, 0, 1, 0, NEO_ROOF);
-        // the slope's normal: up and out over its own side
-        const sl = Math.hypot(M[0] - p[0], M[1] - p[1]) || 1;
-        const sideX = (p[0] - M[0]) / sl;
-        const sideZ = (p[1] - M[1]) / sl;
-        const ny = 0.82;
-        triFacing(y, v0, v0 + 1, v0 + 2, sideX * 0.57, ny, sideZ * 0.57);
-        triFacing(y, v0, v0 + 2, v0 + 3, sideX * 0.57, ny, sideZ * 0.57);
-      }
-      // the emblem in the tympanum
-      const E = at(mid, out + 0.12);
-      column(B.roof, E[0], E[1], y0 + 0.5, y0 + 2.0, 0.65, NEO_BRONZE);
     }
-    polygon(B.roof, ring, bd.holes, h + 0.1, 1, NEO_ROOF);
+    if (n === 4 && !bd.holes.length) hipRoof(B.hip, ring, h + 0.1, 3.4, NEO_ROOF);
+    else polygon(B.roof, ring, bd.holes, h + 0.1, 1, NEO_ROOF);
+  }
+
+  /**
+   * The main front: end pavilions, a column on every bay between, the portico. Laid out as the
+   * photograph has it, from the end nearer the statue's square: the pavilion 9.6 m, the portico
+   * from 26.3 m to 49.8 m, the far pavilion from 62.9 m (of 72.5).
+   */
+  function mainFront(B, at, len, bw, bays, nx, nz, h, GROUND, ENT, sign, fromEnd) {
+    const k = len / 72.5;
+    const m = (s0, s1) => (fromEnd ? [len - s1, len - s0] : [s0, s1]);
+    const [p00, p01] = m(0, 9.6 * k);
+    const [p10, p11] = m(62.9 * k, len);
+    const [c0, c1] = m(26.3 * k, 49.8 * k);
+    const solid = [[p00, p01], [p10, p11], [c0, c1]];
+    for (let q = 1; q < bays; q++) {
+      const s = q * bw;
+      if (solid.some(([a, b]) => s > a - 0.6 && s < b + 0.6)) continue;
+      const [x, z] = at(s, 0.2);
+      column(B.roof, x, z, GROUND + 0.4, ENT, 0.3, NEO_WHITE);
+    }
+    for (const [s0, s1] of [[p00, p01], [p10, p11]]) pavilion(B, at, s0, s1, bw, 0.8, nx, nz, h, GROUND, ENT);
+    portico(B, at, c0, c1, bw, nx, nz, h, GROUND, ENT, sign);
+  }
+
+  /** A pavilion brought forward at the end of the front, under a pediment with a medallion. */
+  function pavilion(B, at, s0, s1, bw, out, nx, nz, h, GROUND, ENT) {
+    slab(B.neo, ...at(s0, out / 2), ...at(s1, out / 2), 0, h, out, WHITE, { uv: [s0 / bw, s1 / bw, 0, 1] });
+    slab(B.yard, ...at(s0 - 0.4, out + 0.3), ...at(s1 + 0.4, out + 0.3), h - 0.42, h + 0.12, 0.7, NEO_WHITE, { under: true });
+    slab(B.yard, ...at(s0 - 0.1, out + 0.06), ...at(s1 + 0.1, out + 0.06), GROUND, GROUND + 0.4, 0.22, NEO_WHITE, { under: true });
+    // rusticated white corners: blocks with a groove between
+    for (const [q0, q1] of [[s0, s0 + 1.25], [s1 - 1.25, s1]]) {
+      for (let y = GROUND + 0.4; y < ENT - 0.3; y += 0.62) {
+        slab(B.yard, ...at(q0, out + 0.12), ...at(q1, out + 0.12), y, Math.min(ENT, y + 0.55), 0.24, NEO_WHITE);
+      }
+    }
+    for (const f of [0.38, 0.62]) {
+      const [x, z] = at(s0 + (s1 - s0) * f, out + 0.2);
+      column(B.roof, x, z, GROUND + 0.4, ENT, 0.3, NEO_WHITE);
+    }
+    pediment(B, at, s0 - 0.35, s1 + 0.35, out + 0.36, h + 0.12, 4.0, 7, nx, nz, true);
+  }
+
+  /**
+   * A pediment from s0 to s1 standing at `d` in front of the wall, its foot at y0: the cream
+   * tympanum, white cornices along its slopes, a medallion, and its roof running back `back` m.
+   */
+  function pediment(B, at, s0, s1, d, y0, rise, back, nx, nz, medal) {
+    const sm = (s0 + s1) / 2;
+    const top = y0 + rise;
+    const L = at(s0, d);
+    const R = at(s1, d);
+    const M = at(sm, d);
+    const y = B.yard;
+    const v0 = y.vertexCount;
+    y.v(L[0], y0, L[1], nx, 0, nz, 0, 0, NEO_CREAM);
+    y.v(R[0], y0, R[1], nx, 0, nz, (s1 - s0) / 3, 0, NEO_CREAM);
+    y.v(M[0], top, M[1], nx, 0, nz, (s1 - s0) / 6, rise / 3, NEO_CREAM);
+    triFacing(y, v0, v0 + 1, v0 + 2, nx, 0, nz);
+    const o = (p, yy, out) => [p[0] + nx * out, yy, p[1] + nz * out];
+    beam(B.yard, o(L, y0 + 0.05, 0.12), o(M, top + 0.05, 0.12), 0.2, NEO_WHITE);
+    beam(B.yard, o(R, y0 + 0.05, 0.12), o(M, top + 0.05, 0.12), 0.2, NEO_WHITE);
+    slab(B.yard, ...at(s0, d + 0.05), ...at(s1, d + 0.05), y0 - 0.1, y0 + 0.22, 0.4, NEO_WHITE, { under: true });
+    // its roof: two slopes from the raking cornices back into the main roof
+    const Lb = at(s0, d - back);
+    const Rb = at(s1, d - back);
+    const Mb = at(sm, d - back);
+    for (const [p, q] of [[L, Lb], [R, Rb]]) {
+      facet(B.hip, [[p[0], y0 + 0.2, p[1]], [q[0], y0 + 0.2, q[1]], [Mb[0], top + 0.25, Mb[1]], [M[0], top + 0.25, M[1]]], NEO_ROOF, 2.2);
+    }
+    if (medal) {
+      medallion(B.yard, at, sm, y0 + rise * 0.36, d + 0.05, Math.min(0.85, rise * 0.22), nx, nz, NEO_WHITE);
+      medallion(B.yard, at, sm, y0 + rise * 0.36, d + 0.09, Math.min(0.58, rise * 0.15), nx, nz, NEO_BRONZE);
+    }
+  }
+
+  /** A round plate on a wall, facing out along (nx, nz). */
+  function medallion(batch, at, s, cy, d, r, nx, nz, col) {
+    const base = batch.vertexCount;
+    const [cx, cz] = at(s, d);
+    batch.v(cx, cy, cz, nx, 0, nz, 0, 0, col);
+    for (let k = 0; k <= 20; k++) {
+      const t = (k / 20) * Math.PI * 2;
+      const [x, z] = at(s + Math.cos(t) * r, d);
+      batch.v(x, cy + Math.sin(t) * r, z, nx, 0, nz, 0, 0, col);
+    }
+    for (let k = 0; k < 20; k++) triFacing(batch, base, base + 1 + k, base + 2 + k, nx, 0, nz);
+  }
+
+  /**
+   * The portico in the middle of the front: the block brought forward, a terrace with six free
+   * columns on it under a deep entablature that carries the name, a pediment, and two flights of
+   * steps along the front up to the terrace, with maroon railings.
+   */
+  function portico(B, at, c0, c1, bw, nx, nz, h, GROUND, ENT, sign) {
+    const OUT = 1.2;
+    const TER = 3.2; // the terrace's height
+    const DEEP = 4.2; // from the block's face to the front of the entablature
+    const sm = (c0 + c1) / 2;
+    slab(B.neo, ...at(c0, OUT / 2), ...at(c1, OUT / 2), 0, h, OUT, WHITE, { uv: [c0 / bw, c1 / bw, 0, 1] });
+    slab(B.yard, ...at(c0 - 0.1, OUT + 0.06), ...at(c1 + 0.1, OUT + 0.06), GROUND, GROUND + 0.4, 0.22, NEO_WHITE, { under: true });
+    const t0 = c0 + 3.2;
+    const t1 = c1 - 3.2;
+    slab(B.yard, ...at(t0, OUT + DEEP / 2), ...at(t1, OUT + DEEP / 2), 0, TER, DEEP, TERRACOTTA);
+    for (let k = 0; k < 6; k++) {
+      const [x, z] = at(t0 + 0.6 + ((t1 - t0 - 1.2) * k) / 5, OUT + DEEP - 0.6);
+      column(B.roof, x, z, TER, ENT, 0.42, NEO_WHITE);
+    }
+    // the entablature, from the capitals to 2.4 m over the main cornice
+    const E1 = h + 2.4;
+    slab(B.yard, ...at(c0 + 0.2, (OUT + DEEP) / 2), ...at(c1 - 0.2, (OUT + DEEP) / 2), ENT, E1, OUT + DEEP, NEO_CREAM, { under: true });
+    slab(B.yard, ...at(c0 + 0.1, OUT + DEEP + 0.05), ...at(c1 - 0.1, OUT + DEEP + 0.05), ENT, ENT + 0.55, 0.3, NEO_WHITE, { under: true });
+    slab(B.yard, ...at(c0 - 0.3, OUT + DEEP + 0.15), ...at(c1 + 0.3, OUT + DEEP + 0.15), E1 - 0.45, E1 + 0.1, 0.7, NEO_WHITE, { under: true });
+    // the name, in bronze letters on the frieze (the picture is 16 times as wide as it is high)
+    const nl = Math.min(13.5, (c1 - c0) * 0.72);
+    const ny0 = (ENT + 0.55 + E1 - 0.45) / 2 - nl / 32;
+    const ny1 = ny0 + nl / 16;
+    const [a0x, a0z] = at(sm - nl / 2, OUT + DEEP + 0.21);
+    const [a1x, a1z] = at(sm + nl / 2, OUT + DEEP + 0.21);
+    const [ul, ur] = sign > 0 ? [1, 0] : [0, 1]; // read from the left as one faces the front
+    const g = B.sign;
+    const v0 = g.vertexCount;
+    g.v(a0x, ny0, a0z, nx, 0, nz, ul, 0, WHITE);
+    g.v(a1x, ny0, a1z, nx, 0, nz, ur, 0, WHITE);
+    g.v(a1x, ny1, a1z, nx, 0, nz, ur, 1, WHITE);
+    g.v(a0x, ny1, a0z, nx, 0, nz, ul, 1, WHITE);
+    triFacing(g, v0, v0 + 1, v0 + 2, nx, 0, nz);
+    triFacing(g, v0, v0 + 2, v0 + 3, nx, 0, nz);
+    pediment(B, at, c0 - 0.1, c1 + 0.1, OUT + DEEP + 0.36, E1 + 0.1, 3.6, 9, nx, nz, false);
+    // two flights of steps along the front, from the terrace's ends down to the pavement
+    const RISE = 0.135;
+    const RUN = 0.42;
+    const count = Math.round(TER / RISE);
+    const d0 = OUT + 0.4;
+    const d1 = OUT + DEEP - 0.2;
+    for (const dir of [1, -1]) {
+      const top = dir > 0 ? t1 : t0;
+      for (let k = 0; k < count; k++) {
+        const sa = top + dir * k * RUN;
+        slab(B.yard, ...at(sa, (d0 + d1) / 2), ...at(sa + dir * RUN, (d0 + d1) / 2), 0, TER - k * RISE, d1 - d0, STEP);
+      }
+      const run = count * RUN;
+      const railAt = (s, lift) => {
+        const [x, z] = at(s, d1 + 0.08);
+        return [x, TER * (1 - Math.min(1, Math.abs(s - top) / run)) + lift, z];
+      };
+      beam(B.roof, railAt(top + dir * run, 1.0), railAt(top, 1.0), 0.05, RAIL);
+      beam(B.roof, railAt(top + dir * run, 0.18), railAt(top, 0.18), 0.04, RAIL);
+      for (let q = 0; q <= run + 1e-6; q += 0.5) beam(B.roof, railAt(top + dir * q, 0.18), railAt(top + dir * q, 1.0), 0.03, RAIL);
+    }
+    // the railing along the front of the terrace
+    const fr = (s, yy) => {
+      const [x, z] = at(s, OUT + DEEP - 0.08);
+      return [x, yy, z];
+    };
+    beam(B.roof, fr(t0, TER + 1.0), fr(t1, TER + 1.0), 0.05, RAIL);
+    beam(B.roof, fr(t0, TER + 0.15), fr(t1, TER + 0.15), 0.04, RAIL);
+    for (let s = t0; s <= t1 + 1e-6; s += 0.5) beam(B.roof, fr(s, TER + 0.15), fr(s, TER + 1.0), 0.03, RAIL);
+  }
+
+  /**
+   * A fountain channel round an arc (the statue's square): a dark granite rim on the square's
+   * side, the water, a white marble wall on the lawn's side, both ends closed, a jet every 3.1 m.
+   */
+  function channel(L, B, c) {
+    const { cx, cz, r0, r1, a0, a1 } = c;
+    const P = (a, r) => [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+    const steps = Math.max(2, Math.ceil(((a1 - a0) * r1) / 1.5));
+    const wi = r0 + 0.5;
+    const wo = r1 - 0.38; // the water, between the rim and the wall
+    // shallow water over a pale floor, greyer than a pond
+    const pool = L.pool;
+    const base = pool.vertexCount;
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + ((a1 - a0) * k) / steps;
+      const [ix, iz] = P(a, wi);
+      const [ox, oz] = P(a, wo);
+      pool.v(ix, 0, iz, 0, 1, 0, 0, 0);
+      pool.v(ox, 0, oz, 0, 1, 0, 0, 0);
+    }
+    for (let k = 0; k < steps; k++) {
+      const i = base + k * 2;
+      pool.triUp(i, i + 1, i + 3);
+      pool.triUp(i, i + 3, i + 2);
+    }
+    for (let k = 0; k < steps; k++) {
+      const a = a0 + ((a1 - a0) * k) / steps;
+      const b = a0 + ((a1 - a0) * (k + 1)) / steps;
+      slab(B.roof, ...P(a, r0 + 0.26), ...P(b, r0 + 0.26), 0, 0.16, 0.52, GRANITE_DARK);
+      slab(B.roof, ...P(a, r1 - 0.2), ...P(b, r1 - 0.2), 0, 0.7, 0.4, MARBLE);
+    }
+    for (const a of [a0, a1]) slab(B.roof, ...P(a, r0), ...P(a, r1), 0, 0.5, 0.4, MARBLE);
+    const mid = r1 - 0.8;
+    const count = Math.max(1, Math.floor(((a1 - a0) * mid) / 3.1));
+    for (let k = 0; k < count; k++) {
+      const a = a0 + ((a1 - a0) * (k + 0.5)) / count;
+      const [x, z] = P(a, mid);
+      jet(B.jets, x, z, 2.3 + rnd(k + 17, Math.round(cx)) * 0.45);
+    }
+  }
+
+  /** A crescent bed of flowers: a strip along an arc, its rows running with it, rounded ends. */
+  function bed(batch, b) {
+    const steps = Math.max(4, Math.ceil(((b.a1 - b.a0) * Math.max(b.rs, b.re)) / 0.8));
+    const base = batch.vertexCount;
+    let along = 0;
+    let prev = null;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      const a = b.a0 + (b.a1 - b.a0) * t;
+      const r = b.rs + (b.re - b.rs) * t * t * (3 - 2 * t);
+      const half = (b.w / 2) * Math.pow(Math.sin(Math.PI * (0.04 + 0.92 * t)), 0.35);
+      const x = b.cx + Math.cos(a) * r;
+      const z = b.cz + Math.sin(a) * r;
+      if (prev) along += Math.hypot(x - prev[0], z - prev[1]);
+      prev = [x, z];
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      batch.v(x - ca * half, 0, z - sa * half, 0, 1, 0, along / 2, 0);
+      batch.v(x + ca * half, 0, z + sa * half, 0, 1, 0, along / 2, 1);
+    }
+    for (let k = 0; k < steps; k++) {
+      const i = base + k * 2;
+      batch.triUp(i, i + 1, i + 3);
+      batch.triUp(i, i + 3, i + 2);
+    }
+  }
+
+  /** A block on the ground: the statue's podium of red-brown granite, a sign's brown pylon. */
+  function podium(batch, p) {
+    const ring = podiumRing(p);
+    const col = [PODIUM, SIGN_BROWN, NEO_WHITE][p.stone] ?? PODIUM;
+    walls(batch, ring, 0, p.h, { metric: 2, col });
+    polygon(batch, ring, [], p.h, 2, col);
   }
 
   /**
@@ -997,7 +1290,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const nz = ux * sign;
       const P = (t, d) => [ax + ux * t + nx * d, az + uz * t + nz * d];
       const pts = [P(4, 2.2), P(len - 4, 2.2), P(len - 4, 4.0), P(4, 4.0)];
-      if (pts.some(([x, z]) => inScan(x, z))) continue;
+      if (pts.some(([x, z]) => inScan(x, z) || nearSquare(x, z, 60))) continue;
       const base = batch.vertexCount;
       for (const [x, z] of pts) batch.v(x, 0, z, 0, 1, 0, x / 1.6, z / 1.6);
       batch.triUp(base, base + 1, base + 2);
@@ -1029,30 +1322,46 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const tall = 1.6 + ((k * 7) % 5) * 0.18;
       jet(B.jets, x, z, tall);
     }
-    jet(B.jets, cx, cz, 3.2, 0.2);
+    jet(B.jets, cx, cz, 3.2, 0.9);
+    // beds of flowers in a ring round it, broken by the paths in
+    let radius = 0;
+    for (let i = 0; i < n; i++) radius = Math.max(radius, Math.hypot(ring[i * 2] - cx, ring[i * 2 + 1] - cz));
+    const r0 = radius + 2.5;
+    const r1 = radius + 5;
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k / 6) * Math.PI * 2 + 0.12;
+      const a1 = ((k + 1) / 6) * Math.PI * 2 - 0.12;
+      const base = L.flowers.vertexCount;
+      const steps = 6;
+      for (let t = 0; t <= steps; t++) {
+        const a = a0 + ((a1 - a0) * t) / steps;
+        for (const r of [r0, r1]) {
+          const x = cx + Math.cos(a) * r;
+          const z = cz + Math.sin(a) * r;
+          L.flowers.v(x, 0, z, 0, 1, 0, x / 1.6, z / 1.6);
+        }
+      }
+      for (let t = 0; t < steps; t++) {
+        const i = base + t * 2;
+        L.flowers.triUp(i, i + 1, i + 3);
+        L.flowers.triUp(i, i + 3, i + 2);
+      }
+    }
   }
 
-  /** A water jet: a slim rising column and the spray falling round its top. */
-  function jet(batch, x, z, tall, r0 = 0.06) {
-    const sides = 8;
-    const ring = (y, r) => Array.from({ length: sides + 1 }, (_, k) => {
-      const a = (k / sides) * Math.PI * 2;
-      return [x + Math.cos(a) * r, y, z + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
-    });
-    const band = (lo, hi) => {
+  /** A water jet: three crossed planes carrying the spray (T.jet), `tall` metres high. */
+  function jet(batch, x, z, tall, spread = 0.75) {
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI + 0.3;
+      const dx = Math.cos(a) * spread;
+      const dz = Math.sin(a) * spread;
       const base = batch.vertexCount;
-      for (let k = 0; k <= sides; k++) {
-        batch.v(lo[k][0], lo[k][1], lo[k][2], lo[k][3], 0, lo[k][4], 0, 0, WHITE);
-        batch.v(hi[k][0], hi[k][1], hi[k][2], hi[k][3], 0, hi[k][4], 0, 0, WHITE);
-      }
-      for (let k = 0; k < sides; k++) {
-        const i = base + k * 2;
-        batch.i.push(i, i + 2, i + 1, i + 1, i + 2, i + 3, i, i + 1, i + 2, i + 1, i + 3, i + 2);
-      }
-    };
-    band(ring(0.3, r0), ring(tall, r0 * 0.5));
-    band(ring(tall * 0.8, r0 * 1.2), ring(tall, r0 * 2.6));
-    band(ring(tall, r0 * 2.6), ring(tall * 0.45, r0 * 4.5));
+      batch.v(x - dx, 0.04, z - dz, -dz, 0, dx, 0, 0, WHITE);
+      batch.v(x + dx, 0.04, z + dz, -dz, 0, dx, 1, 0, WHITE);
+      batch.v(x + dx, tall, z + dz, -dz, 0, dx, 1, 1, WHITE);
+      batch.v(x - dx, tall, z - dz, -dz, 0, dx, 0, 1, WHITE);
+      batch.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
   }
 
   /**
@@ -1071,9 +1380,11 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const uz = (ring[j * 2 + 1] - az) / len;
       const nx = uz * sign; // outwards
       const nz = -ux * sign;
-      // only where a street runs along this side
+      // only where a street runs along this side, and not round the statue's square (its lawn
+      // meets the roundabout's kerb with no railing)
       const mx = ax + ux * len * 0.5 + nx * 4;
       const mz = az + uz * len * 0.5 + nz * 4;
+      if (nearSquare(mx, mz, 60)) continue;
       const street = index.roadAt(mx, mz);
       if (!street || street.kind > ROAD.service) continue;
       let run = null;
@@ -1171,13 +1482,16 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     const meshes = [];
     const L = {};
     for (const [name, def] of Object.entries(LAYERS)) L[name] = new Batch(!!def.colors);
-    const B = { jets: new Batch(true), neo: new Batch(true), house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), kerbStone: new Batch(true), gate: new Batch(true) };
+    const B = { jets: new Batch(true), sign: new Batch(true), neo: new Batch(true), house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), kerbStone: new Batch(true), gate: new Batch(true) };
 
     for (const a of cell.areas) {
       if (a.kind === AREA.water) polygon(L.water, a.ring, [], 0, 1);
       else if (a.kind === AREA.plaza) polygon(L.plaza, a.ring, [], 0, 3);
       else if (a.kind === AREA.parking) polygon(L.lane, a.ring, [], 0, 5, ASPHALT_TINT[4]);
       else if (a.kind === AREA.fountain) fountain(L, B, a.ring);
+      else if (a.kind === AREA.granite) polygon(L.granite, a.ring, [], 0, 2.2);
+      else if (a.kind === AREA.paved) polygon(L.paving, a.ring, [], 0, 2.4);
+      else if (a.kind === AREA.lawn) polygon(L.green, a.ring, [], 0, 4, LAWN);
       else {
         polygon(L.green, a.ring, [], 0, 4, GREEN[a.kind] ?? WHITE);
         if (a.kind === AREA.park) {
@@ -1186,6 +1500,9 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         }
       }
     }
+    for (const c of cell.channels) channel(L, B, c);
+    for (const bd of cell.beds) bed(L.beds, bd);
+    for (const p of cell.podiums) podium(B.yard, p);
     for (const s of cell.streams) ribbon(L.water, s.pts, s.width / 2, 0, 1);
     for (const node of cell.nodes) {
       if (node.walk) disc(L.paving, node.x, node.z, node.walk, 0, 2.4);
@@ -1201,13 +1518,28 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const n = p.length / 2;
       if (r.kind <= ROAD.service) {
         if (r.kind <= ROAD.tertiary) {
-          // a main street of Samarkand: pavement, an aryk, a verge of grass with the trees, kerb
-          ribbon(L.paving, p, half + 5.2, 0, 2.4);
+          // a main street of Samarkand: pavement, an aryk, a verge of grass with the trees, kerb;
+          // round the statue's square the lawn runs to the kerb, with no pavement on that side
+          const inner = squareSide(p, half);
+          if (inner) ribbon(L.paving, p, 2.6, 0, 2.4, undefined, { shift: -inner * (half + 2.6) });
+          else ribbon(L.paving, p, half + 5.2, 0, 2.4);
           for (const side of [-1, 1]) {
-            ribbon(L.verge, p, 1.4, 0, 4, VERGE, { shift: side * (half + 1.7) });
-            ribbon(L.aryk, p, 0.22, 0, 1, undefined, { shift: side * (half + 3.38) });
-            ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.1) });
-            ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.66) });
+            if (side === inner) {
+              kerbStones(B.kerbStone, r, side * (half + 0.11));
+              continue;
+            }
+            // where a fence or a building stands close to the kerb there is no verge: an asphalt
+            // pavement runs to it, as behind the Registan
+            for (const run of sideRuns(p, side, half + 0.4, half + 8.5)) {
+              if (run.tight) {
+                ribbon(L.lane, run.pts, 3, 0, 5, ASPHALT_TINT[3], { shift: side * (half + 3.2) });
+                continue;
+              }
+              ribbon(L.verge, run.pts, 1.4, 0, 4, VERGE, { shift: side * (half + 1.7) });
+              ribbon(L.aryk, run.pts, 0.22, 0, 1, undefined, { shift: side * (half + 3.38) });
+              ribbon(L.kerb, run.pts, 0.06, 0, 1, undefined, { shift: side * (half + 3.1) });
+              ribbon(L.kerb, run.pts, 0.06, 0, 1, undefined, { shift: side * (half + 3.66) });
+            }
             kerbStones(B.kerbStone, r, side * (half + 0.11));
           }
         }
@@ -1277,15 +1609,16 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const palette = brick ? BRICK_TINT : (WALL[WALL_KEYS[bd.kind]] ?? WALL.house);
       const col = palette[Math.floor(rnd(bd.seed, 1) * palette.length)];
       const four = bd.outer.length === 8 && !bd.holes.length;
-      const hip = homely && four && bd.h < 8.5 && Math.abs(ringArea(bd.outer)) < 420 && rnd(bd.seed, 2) < 0.78;
-      const rise = hip ? 0.9 + rnd(bd.seed, 3) * 0.7 : 0;
+      // hipped: most small houses, and a building the map file marks so (the institute's low wing)
+      const hip = (bd.hip && four) || (homely && four && bd.h < 8.5 && Math.abs(ringArea(bd.outer)) < 420 && rnd(bd.seed, 2) < 0.78);
+      const rise = hip ? (bd.hip ? 2.2 : 0.9 + rnd(bd.seed, 3) * 0.7) : 0;
       const eaves = bd.h - rise;
       const batch = homely ? (brick ? B.houseBrick : B.house) : brick ? B.blockBrick : B.block;
       const opt = { bay: homely ? 3.6 : 3.3, storey: 3.1, col, seed: bd.seed };
       facadeWalls(batch, bd.outer, eaves, opt);
       for (const h of bd.holes) facadeWalls(batch, h, eaves, { ...opt, solidInside: false });
       if (bd.kind === BUILDING.block && bd.h > 8) balconies(B.yard, B.roof, bd.outer, eaves, 3.1, 3.3, bd.seed);
-      if (hip) hipRoof(B.hip, bd.outer, eaves, rise, ROOF_METAL[Math.floor(rnd(bd.seed, 4) * ROOF_METAL.length)]);
+      if (hip) hipRoof(B.hip, bd.outer, eaves, rise, bd.hip ? NEO_ROOF : ROOF_METAL[Math.floor(rnd(bd.seed, 4) * ROOF_METAL.length)]);
       else polygon(B.roof, bd.outer, bd.holes, bd.h, 1, ROOF_FLAT[Math.floor(rnd(bd.seed, 5) * ROOF_FLAT.length)]);
     }
     // garden and city walls
@@ -1331,7 +1664,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     // The sun's shadow: the same solids as bare positions, cut into squares of 100 m and seen
     // only by the shadow camera, which then draws the few squares round the car instead of the
     // whole 400 m square.
-    meshes.push(...shadowCasters(cell, Object.values(B).filter((b) => b !== B.jets))); // water casts no shadow
+    meshes.push(...shadowCasters(cell, Object.values(B).filter((b) => b !== B.jets && b !== B.sign))); // water and letters cast none
     yield;
 
     // trees: three shapes, each at three levels of detail, plus the near ones' shadows. Each
@@ -1344,7 +1677,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       for (const i of cell.trees) {
         const size = data.trees[i + 2];
         const r = rnd(i, 7);
-        byShape[size === 3 ? 3 : size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
+        byShape[size === 5 ? 0 : size === 4 ? 4 : size === 3 ? 3 : size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
       }
       for (let shape = 0; shape < byShape.length; shape++) {
         const list = byShape[shape];
@@ -1355,8 +1688,8 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         const sub = new Uint8Array(n);
         list.forEach((i, k) => {
           const size = data.trees[i + 2];
-          const height = shape === 3 ? 5.5 + rnd(i, 1) * 6 : shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
-          const girth = height * (shape === 3 ? 0.95 : 0.9 + rnd(i, 2) * 0.26);
+          const height = size === 5 ? 19 + rnd(i, 1) * 5 : shape === 4 ? 4.6 + rnd(i, 1) * 1.2 : shape === 3 ? 5.5 + rnd(i, 1) * 6 : shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
+          const girth = height * (size === 5 ? 0.62 : shape === 4 ? 0.85 : shape === 3 ? 0.95 : 0.9 + rnd(i, 2) * 0.26);
           quat.setFromAxisAngle(up, rnd(i, 3) * Math.PI * 2);
           mtx.compose(pos.set(data.trees[i], 0, data.trees[i + 1]), quat, scl.set(girth, height, girth));
           mtx.toArray(mats, k * 16);

@@ -267,10 +267,16 @@ function heightOf(t, kind, area, id) {
 }
 
 const buildings = []; // { id, kind, h, outer, holes, name, hasParts }
-// Buildings drawn in their own style, matched against photographs (see README): the main
-// building of Samarkand State University on Universitet bulvari, a Soviet neoclassical front
-// with a portico; the map has it as two outlines with no height.
-const NEOCLASSICAL = new Map([[779926476, 15], [779926475, 15]]);
+// Buildings drawn in their own style, matched against photographs (see README): the Samarkand
+// State Institute of Foreign Languages (Bo'stonsaroy ko'chasi 93) across the roundabout from the
+// Amir Temur statue, a Soviet neoclassical front with corner pavilions and a portico.
+const NEOCLASSICAL = new Map([[779926476, 13]]);
+// Its outline on the map lies about 20 m south-east of the building and takes in the low wing
+// beside it. Here the front block is redrawn from aerial imagery and from a photograph taken by
+// the statue (a front of 72.5 m from the north corner to the building next door, 16 m deep),
+// and the low wing is added on its own.
+const OUTLINE_FIX = new Map([[779926476, [[-926.1, 603.1], [-886.1, 542.6], [-872.8, 551.4], [-912.5, 611.5]]]]);
+const EXTRA_BUILDINGS = [{ id: 779926477, kind: KIND.civic, h: 11.2, outer: [[-872.8, 551.4], [-827.3, 572.1], [-835.0, 583.8], [-880.5, 563.1]], hip: true }];
 const parts = []; // { id, h, minH, outer, holes, name }
 for (const e of elements) {
   const t = e.tags;
@@ -283,6 +289,7 @@ for (const e of elements) {
     }
   } else if (t.building && t.building !== 'no') {
     for (const p of polygonsOf(e)) {
+      if (OUTLINE_FIX.has(e.id)) p.outer = OUTLINE_FIX.get(e.id).map((q) => [...q]);
       const area = Math.abs(ringArea(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
       if (area < 6) continue;
       const kind = kindOf(t, area, metres(t['building:levels']) || 0);
@@ -290,6 +297,8 @@ for (const e of elements) {
     }
   }
 }
+
+for (const x of EXTRA_BUILDINGS) buildings.push({ ...x, holes: [], name: '', area: Math.abs(ringArea(x.outer)), neo: false });
 
 // A building drawn in parts shows its parts, not its outline (the Simple 3D Buildings rule).
 // The outline still stops the car. The parts take the outline's kind and name.
@@ -399,12 +408,26 @@ const nameId = (s) => {
 };
 const roads = []; // { kind, width, name, pts, area }
 const plazas = []; // pedestrian areas
+// Matched against the photograph from the Amir Temur statue: the lane mapped across the south-west
+// end of the institute (its front runs on to the building next door there) and the two paths
+// across the statue's lawn (laid since, or mapped wrongly) are left out.
+const ROAD_SHIFT = new Map();
+// The footway mapped round the statue runs where the photograph has the fountain channel.
+const DROP_WAYS = new Set([1191285887, 1193395582, 340138998, 314266898]);
 for (const e of elements) {
   const t = e.tags;
-  if (e.type !== 'way' || !t?.highway || !e.geometry) continue;
+  if (e.type !== 'way' || !t?.highway || !e.geometry || DROP_WAYS.has(e.id)) continue;
   const kind = ROAD_KIND[t.highway];
   if (kind === undefined) continue;
   const pts = e.geometry.map(project);
+  const shift = ROAD_SHIFT.get(e.id);
+  if (shift) {
+    for (const p of pts) {
+      if (!shift.points.some((q) => dist(q, p) < 1)) continue;
+      p[0] += shift.dx;
+      p[1] += shift.dz;
+    }
+  }
   if (t.area === 'yes' && dist(pts[0], pts[pts.length - 1]) < 0.05) {
     plazas.push({ kind: 3, ring: simplifyRing(cleanRing(pts), 0.25) });
     continue;
@@ -444,7 +467,7 @@ function cleanLine(pts) {
 }
 
 // --- areas: green, water, squares, car parks ---------------------------------------------------
-const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6, fountain: 7 };
+const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6, fountain: 7, lawn: 8, granite: 9, paved: 10 };
 const areas = [...plazas];
 for (const e of elements) {
   const t = e.tags;
@@ -499,11 +522,147 @@ for (const r of roads) {
     roadGrid.insertBox({ minX: Math.min(a[0], b[0]) - half, maxX: Math.max(a[0], b[0]) + half, minZ: Math.min(a[1], b[1]) - half, maxZ: Math.max(a[1], b[1]) + half }, { r, a, b });
   }
 }
-const plazaRings = areas.filter((a) => a.kind === AREA.plaza || a.kind === AREA.parking || a.kind === AREA.water || a.kind === AREA.pitch).map((a) => a.ring);
+// --- the square of the Amir Temur statue ----------------------------------------------------------
+// The map has the statue as a point, the footway round it and the roundabout; nothing between.
+// Drawn here as a photograph of 2019 from the statue's podium shows it (File:Bustonsaroy Street,
+// Samarkand.jpg on Wikimedia Commons), its sizes from aerial imagery: granite out to the footway
+// round the statue, a fountain channel along its edge with a jet every three metres, a lawn from
+// there to the kerb of the roundabout with crescent beds of flowers, the podium, and paving from
+// the roundabout to the front of the institute across it.
+const channels = []; // [cx, cz, inner r, outer r, from bearing, to bearing] (bearings in radians)
+const noTrees = []; // [x, z, r]: circles where no tree is placed by rule
+const noStreetTrees = []; // [x, z, r]: circles where the streets have no trees along them
+const noTreeRings = []; // rings where no tree is placed by rule
+const squareTrees = []; // [x, z, size]: trees standing where the photograph has them
+const beds = []; // [cx, cz, from bearing, to bearing, r at the start, r at the end, width]
+const podiums = []; // [x, z, width, depth, height, angle]
+{
+  // the statue (node 1547127438; the quarters fetched for the city hold no such points)
+  const node = { lat: 39.6504713, lon: 66.9649088 };
+  {
+    const [sx, sz] = project(node);
+    const RAD = Math.PI / 180;
+    // the channel, from the photograph: its jets stand 3 m apart on a circle of 23.5 m round
+    // the statue, by the foot of the marble wall; the dark granite rim is 1.9 m nearer
+    const R0 = 21.6;
+    const R1 = 24.2;
+    noTrees.push([sx, sz, R1 + 1.5]);
+    // the roundabout has no trees along it: the lawn on the inside, lamps and paving outside
+    noStreetTrees.push([sx, sz, 62]);
+    const MID = (R0 + R1) / 2;
+    // the lawn runs round from the west by the north to the south-east, where the roundabout is;
+    // on the south-west the square opens to the park
+    const FROM = -190 * RAD;
+    const TO = 100 * RAD;
+    const at = (a, r) => [sx + Math.cos(a) * r, sz + Math.sin(a) * r];
+    const kerb = (a) => {
+      for (let r = R1 + 3; r < 40; r += 0.25) {
+        const p = at(a, r);
+        for (const s of roadGrid.near(p[0], p[1], 12)) {
+          if (s.r.kind > ROAD.residential) continue;
+          if (distToSegment(p, s.a, s.b) < s.r.width / 2 + 0.35) return r;
+        }
+      }
+      return 40;
+    };
+    areas.push({ kind: AREA.granite, ring: Array.from({ length: 72 }, (_, k) => at((k / 72) * Math.PI * 2, R0 + 0.05)) });
+    // the lawn, in sectors of ten degrees out to the kerb
+    for (let a = FROM; a < TO - 1e-6; a += 10 * RAD) {
+      const b = Math.min(TO, a + 10 * RAD);
+      const steps = [0, 1, 2, 3].map((k) => a + ((b - a) * k) / 3);
+      const ring = [...steps.map((q) => at(q, R1 - 0.1)), ...steps.reverse().map((q) => at(q, kerb(q)))];
+      areas.push({ kind: AREA.lawn, ring });
+    }
+    // the channel stops three metres either side of a path out of the square
+    const gaps = [];
+    for (const r of roads) {
+      if (r.kind < ROAD.pedestrian) continue;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const p = r.pts[i];
+        const q = r.pts[i + 1];
+        const dp = dist(p, [sx, sz]) - MID;
+        const dq = dist(q, [sx, sz]) - MID;
+        if (dp * dq >= 0) continue;
+        const t = dp / (dp - dq);
+        gaps.push(Math.atan2(p[1] + (q[1] - p[1]) * t - sz, p[0] + (q[0] - p[0]) * t - sx));
+      }
+    }
+    const norm = (a) => {
+      while (a < FROM) a += Math.PI * 2;
+      while (a >= FROM + Math.PI * 2) a -= Math.PI * 2;
+      return a;
+    };
+    const half = 3.4 / MID;
+    const cuts = gaps.map(norm).filter((g) => g > FROM - half && g < TO + half).sort((p, q) => p - q);
+    let from = FROM;
+    for (const g of cuts) {
+      if (g - half > from + 0.05) channels.push([sx, sz, R0, R1, from, g - half]);
+      from = Math.max(from, g + half);
+    }
+    if (TO > from + 0.05) channels.push([sx, sz, R0, R1, from, TO]);
+    // crescent beds along the kerb, as the photograph has them: one from about 20 to 52 degrees,
+    // the next from 72 to 96, and so on round
+    const clear = (a0, a1) => a1 <= TO + 1e-6 && !cuts.some((g) => g > a0 - 8 * RAD && g < a1 + 8 * RAD);
+    for (let start = 20 - 52 * 4; start < 100; start += 52) {
+      const b0 = start * RAD;
+      const b1 = Math.min(start + 32, 98) * RAD;
+      if (clear(b0, b1)) {
+        let r = 99;
+        for (let q = b0; q <= b1 + 1e-6; q += 2 * RAD) r = Math.min(r, kerb(q));
+        if (r - 3.6 > R1 + 5) beds.push([sx, sz, b0, b1, r - 3.6, r - 3.6, 2.6]);
+      }
+    }
+    // the podium: a broad granite step and the plinth on it
+    podiums.push([sx, sz, 13, 13, 0.9, 38.4 * RAD, 0], [sx, sz, 8, 8, 2.2, 38.4 * RAD, 0]);
+    // Where the boulevard's alleys leave the square to the south-west (a photograph from there,
+    // File:University Avenue alley 122.jpg): a paved band across their start, and on the lawn
+    // between the two eastern alleys the tourist sign, a brown pylon 2.8 m high.
+    {
+      const ux = -0.551;
+      const uz = 0.834;
+      const [qx, qz] = [-932.4, 490.0]; // the photograph's standpoint
+      const P = (a, b) => [qx + ux * a - uz * b, qz + uz * a + ux * b];
+      const band = [P(-5, -18), P(-5, 18), P(11.5, 18), P(11.5, -18)];
+      areas.push({ kind: AREA.paved, ring: band });
+      noTreeRings.push(band);
+      const [gx, gz] = P(12.6, -0.4);
+      podiums.push([gx, gz, 0.95, 0.4, 2.8, Math.atan2(uz, ux) + Math.PI / 2, 1], [gx, gz, 1.3, 0.75, 0.22, Math.atan2(uz, ux) + Math.PI / 2, 2]);
+    }
+    // paving in front of the institute: from its front 22 m out, the length of it and a little more
+    const fix = OUTLINE_FIX.get(779926476);
+    if (fix) {
+      const [w, n] = [fix[0], fix[1]];
+      const len = dist(w, n);
+      const ux = (w[0] - n[0]) / len;
+      const uz = (w[1] - n[1]) / len;
+      const ox = -uz;
+      const oz = ux;
+      // out: away from the building (the side of the front its back corner is not on)
+      const back = fix[2];
+      const sgn = (back[0] - n[0]) * ox + (back[1] - n[1]) * oz > 0 ? -1 : 1;
+      const P = (s, d) => [n[0] + ux * s + ox * d * sgn, n[1] + uz * s + oz * d * sgn];
+      const court = [P(-6, 0.2), P(len + 6, 0.2), P(len + 6, 22), P(-6, 22)];
+      areas.push({ kind: AREA.paved, ring: court });
+      noTreeRings.push(court);
+      // the old plane trees in front of it (size code 5: tall), where the photograph has trunks
+      squareTrees.push([...P(5.4, 11), 5]);
+      // and thujas before its north-east side and the low wing
+      const ex = (back[0] - n[0]) / dist(back, n);
+      const ez = (back[1] - n[1]) / dist(back, n);
+      for (const [a, b] of [[4, 6], [10, 7.5], [24, 7], [33, 6.5]]) squareTrees.push([n[0] + ex * a + ux * -b, n[1] + ez * a + uz * -b, 3]);
+    }
+  }
+}
+const plazaRings = areas.filter((a) => a.kind === AREA.plaza || a.kind === AREA.parking || a.kind === AREA.water || a.kind === AREA.pitch || a.kind === AREA.lawn || a.kind === AREA.granite).map((a) => a.ring);
 const plazaGrid = new Grid(60);
 for (const ring of plazaRings) plazaGrid.insertBox(bbox(ring), ring);
+// a fountain stands in an open place: no tree within 22 m of one
+const fountains = areas.filter((a) => a.kind === AREA.fountain).map((a) => centroid(a.ring));
 function freeSpot(x, z, clear, self = null) {
   if (!inBounds(x, z, 6)) return false;
+  for (const f of fountains) if (Math.hypot(f[0] - x, f[1] - z) < 22) return false;
+  for (const [cx, cz, r] of noTrees) if (Math.hypot(cx - x, cz - z) < r) return false;
+  for (const ring of noTreeRings) if (inRing([x, z], ring)) return false;
   for (const ring of solidGrid.near(x, z, clear + 1)) {
     if (inRing([x, z], ring)) return false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (distToSegment([x, z], ring[j], ring[i]) < clear) return false;
@@ -517,7 +676,21 @@ function freeSpot(x, z, clear, self = null) {
   return true;
 }
 const treeGrid = new Grid(8);
-const trees = []; // [x, z, size 0..2]
+const trees = []; // [x, z, size 0..2, 3 conifer, 4 clipped globe]
+// the mapped walls and fences, for keeping street trees and lamps off them
+const wallGrid = new Grid(30);
+for (const w of walls) {
+  if (w.kind === 2) continue;
+  for (let i = 0; i < w.pts.length - 1; i++) {
+    const a = w.pts[i];
+    const b = w.pts[i + 1];
+    wallGrid.insertBox({ minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minZ: Math.min(a[1], b[1]), maxZ: Math.max(a[1], b[1]) }, [a, b]);
+  }
+}
+function nearWall(x, z, r) {
+  for (const [a, b] of wallGrid.near(x, z, r)) if (distToSegment([x, z], a, b) < r) return true;
+  return false;
+}
 function plant(x, z, size, gap) {
   for (const t of treeGrid.near(x, z, gap)) if (Math.hypot(t[0] - x, t[1] - z) < gap) return false;
   const t = [x, z, size];
@@ -544,9 +717,12 @@ for (const e of elements) {
     }
   }
 }
+for (const [x, z, size] of squareTrees) plant(x, z, size, 3);
 for (const r of roads) {
   if (r.kind > 2) continue;
-  const spacing = r.kind === 0 ? 11 : 12.5;
+  // tertiary streets are lined with clipped globe trees close together (size code 4), the
+  // big streets with plane trees
+  const spacing = r.kind === 0 ? 11 : r.kind === 2 ? 7.5 : 12.5;
   let along = rnd(r.id, 3) * spacing;
   let lampAlong = rnd(r.id, 4) * 34;
   let side = 1;
@@ -562,7 +738,8 @@ for (const r of roads) {
         const off = r.width / 2 + 2.6;
         const x = a[0] + dx * along - dz * off * s;
         const z = a[1] + dz * along + dx * off * s;
-        if (freeSpot(x, z, 1.6, r)) plant(x, z, r.kind === 0 ? 2 : 1 + (rnd(r.id, trees.length + 7) > 0.5 ? 1 : 0), 6);
+        // no street tree where a fence or a wall stands close to the kerb (no room for it)
+        if (freeSpot(x, z, 1.6, r) && !nearWall(x, z, 2.6) && !noStreetTrees.some(([cx, cz, rr]) => Math.hypot(cx - x, cz - z) < rr)) plant(x, z, r.kind === 0 ? 2 : r.kind === 2 ? 4 : 1 + (rnd(r.id, trees.length + 7) > 0.5 ? 1 : 0), r.kind === 2 ? 5 : 6);
       }
     }
     along -= len;
@@ -570,7 +747,7 @@ for (const r of roads) {
       const off = r.width / 2 + 0.9;
       const x = a[0] + dx * lampAlong - dz * off * side;
       const z = a[1] + dz * lampAlong + dx * off * side;
-      if (freeSpot(x, z, 0.6, r)) lamps.push([x, z, Math.atan2(-dz * side, -dx * side) ? Math.round((Math.atan2(dz * -side, dx * -side) * 1800) / Math.PI) : 0]);
+      if (freeSpot(x, z, 0.6, r) && !nearWall(x, z, 4)) lamps.push([x, z, Math.atan2(-dz * side, -dx * side) ? Math.round((Math.atan2(dz * -side, dx * -side) * 1800) / Math.PI) : 0]);
       side = -side;
     }
     lampAlong -= len;
@@ -831,7 +1008,7 @@ const out = {
   // [kind, height dm, seed, hasParts, holes, ring...]
   buildings: buildings
     .filter((b) => inBounds(...centroid(b.outer), -150))
-    .map((b) => [b.kind, dm(b.h), b.id % 65536, (b.hasParts ? 1 : 0) | (b.neo ? 2 : 0), ...packPoly(b, 0.25)]),
+    .map((b) => [b.kind, dm(b.h), b.id % 65536, (b.hasParts ? 1 : 0) | (b.neo ? 2 : 0) | (b.hip ? 4 : 0), ...packPoly(b, 0.25)]),
   // [kind, shape, height dm, min height dm, portal face + 1, holes, ring...]
   parts: keptParts.map((p) => [p.kind, p.shape || 0, dm(p.h), dm(p.minH), p.portal || 0, ...packPoly(p, 0.12)]),
   // [x, z, radius, base height, top height, ribbed] in dm
@@ -845,6 +1022,12 @@ const out = {
   lamps: lamps.flatMap((l) => [dm(l[0]), dm(l[1]), l[2]]),
   crossings: crossings.flatMap((c) => [dm(c[0]), dm(c[1]), c[2], dm(c[3])]),
   sights: sights.map((s) => [s.name, dm(s.x), dm(s.z), s.rank]),
+  // the statue's square: [x, z, inner r, outer r (dm), from, to (decidegrees)]
+  channels: channels.map((c) => [dm(c[0]), dm(c[1]), dm(c[2]), dm(c[3]), Math.round((c[4] * 1800) / Math.PI), Math.round((c[5] * 1800) / Math.PI)]),
+  // [x, z (dm), from, to (decidegrees), r at the start, r at the end, width (dm)]
+  beds: beds.map((b) => [dm(b[0]), dm(b[1]), Math.round((b[2] * 1800) / Math.PI), Math.round((b[3] * 1800) / Math.PI), dm(b[4]), dm(b[5]), dm(b[6])]),
+  // [x, z, width, depth, height (dm), angle (decidegrees), stone: 0 red granite, 1 brown sign, 2 white]
+  podiums: podiums.map((p) => [dm(p[0]), dm(p[1]), dm(p[2]), dm(p[3]), dm(p[4]), Math.round((p[5] * 1800) / Math.PI), p[6] ?? 0]),
 };
 mkdirSync(dirname(OUT), { recursive: true });
 const text = JSON.stringify(out);
@@ -856,7 +1039,7 @@ console.log(`buildings      ${out.buildings.length} (${buildings.filter((b) => b
 console.log(`  by kind      ${Object.entries(KIND).map(([k, v]) => `${k} ${buildings.filter((b) => b.kind === v).length}`).join(', ')}`);
 console.log(`parts          ${out.parts.length} kept of ${parts.length}; domes ${domes.length} (${domes.filter((d) => d.ribbed).length} ribbed); minarets ${keptParts.filter((p) => p.shape === SHAPE.minaret).length}; portals ${keptParts.filter((p) => p.portal).length}`);
 console.log(`roads          ${roads.length}: main ${roadKm((r) => r.kind <= 2)} km, streets ${roadKm((r) => r.kind === 3 || r.kind === 4)} km, on foot ${roadKm((r) => r.kind >= 5)} km; ${names.length} names`);
-console.log(`areas          ${areas.length}; walls ${out.walls.length}; streams ${out.streams.length}`);
+console.log(`areas          ${areas.length}; walls ${out.walls.length}; streams ${out.streams.length}; statue square: ${channels.length} channel pieces, ${beds.length} beds`);
 console.log(`trees          ${trees.length} (${mappedTrees} mapped, the rest placed by rule, ${yardTrees} of them in the yards, ${blockTrees} round the blocks); lamps ${lamps.length}; crossings ${crossings.length}`);
 console.log(`yard walls     ${yardWalls} runs, ${yardWallKm.toFixed(1)} km (placed by rule)`);
 console.log(`sights         ${sights.length}: ${sights.filter((s) => s.rank === 0).map((s) => s.name).join(' | ')}`);

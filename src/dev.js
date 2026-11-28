@@ -760,9 +760,16 @@ export function installDevTools(app) {
   /** Camera by hand on the street: eye and look-at in metres, then a capture. */
   async function rideShot(name, eye, look, fov) {
     app.ride.setCamera(eye, look, fov);
+    // A photograph's principal point is the middle of the picture: drop the shift the ride gives
+    // its camera to keep the car above the dial, or the horizon sits a sixth of the height high.
+    const cam = stage.camera;
+    const view = cam.view?.enabled ? { ...cam.view } : null;
+    cam.clearViewOffset();
     stage.renderNow();
     stage.renderNow(); // the first pass of a new view also fills the shadow map
-    return snap(name);
+    const out = await snap(name);
+    if (view) cam.setViewOffset(view.fullWidth, view.fullHeight, view.offsetX, view.offsetY, view.width, view.height);
+    return out;
   }
 
   /**

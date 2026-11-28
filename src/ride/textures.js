@@ -393,6 +393,108 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
     T.neo = { map: texture(cv, opt), rough: texture(rc, { srgb: false, anisotropy }), normal: texture(nc, { srgb: false, anisotropy }) };
   }
 
+  // --- a fountain jet, as an alpha map (white on black): a slim column of water rising from a
+  // ring of foam, opening into spray at the top that falls back round it. The full height of the
+  // picture is the jet's height; it stands on three crossed planes.
+  {
+    const [cv, x] = canvas(128, 512);
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, 128, 512);
+    x.fillStyle = '#fff';
+    const dot = (px, py, r, a) => {
+      x.globalAlpha = a;
+      x.beginPath();
+      x.arc(px, py, r, 0, Math.PI * 2);
+      x.fill();
+    };
+    // the column: dense near the axis, a little wider and looser going up
+    // a solid white core, frayed at its edges
+    for (let i = 0; i < 9000; i++) {
+      const t = rand();
+      const py = 504 - t * 470;
+      const w = 2 + Math.pow(t, 1.5) * 10;
+      const off = (rand() + rand() - 1) * w;
+      dot(64 + off, py, 1.2 + rand() * 1.8, 0.3 + 0.35 * (1 - t * 0.5));
+    }
+    // droplets thrown off it all the way up, the higher the farther
+    for (let i = 0; i < 5000; i++) {
+      const t = rand();
+      const py = 504 - t * 470;
+      const w = 4 + t * 30;
+      const off = (rand() - 0.5) * 2 * w;
+      dot(64 + off, py, 0.7 + rand() * 1.3, 0.08 + 0.25 * rand());
+    }
+    // the crown: spray thrown out and falling back in arcs
+    for (let i = 0; i < 3600; i++) {
+      const side = rand() < 0.5 ? -1 : 1;
+      const s = rand();
+      const reach = 6 + rand() * 20;
+      const px = 64 + side * (8 + reach * s);
+      const py = 40 + s * s * (40 + reach * 9) + (rand() - 0.5) * 12;
+      dot(px, py, 0.9 + rand() * 1.6, 0.05 + 0.12 * (1 - s));
+    }
+    // the foam where it falls on the water
+    for (let i = 0; i < 1200; i++) {
+      const px = 64 + (rand() + rand() - 1) * 20;
+      const py = 509 - rand() * rand() * 22;
+      dot(px, py, 1.2 + rand() * 2.4, 0.08 + 0.14 * rand());
+    }
+    x.globalAlpha = 1;
+    T.jet = texture(cv, { srgb: false, anisotropy });
+  }
+
+  // --- a crescent bed of flowers, its rows running along it (v across the bed, 2 m a tile along):
+  // yellow pansies at the edges, white, deep purple and red between, as the city plants them
+  {
+    const [cv, x] = canvas(256, 128);
+    x.fillStyle = '#2c4420';
+    x.fillRect(0, 0, 256, 128);
+    grain(x, 256, 128, 1800, ['#3c6428', '#22361a', '#4a7430'], [2, 4], [0.4, 0.8]);
+    const rows = [
+      [0, 0.17, ['#f4d22a', '#f7de48', '#e9c21c']],
+      [0.17, 0.33, ['#f4f1e8', '#e9e4d6', '#fbf8f0']],
+      [0.33, 0.62, ['#4f2a86', '#6a3ea6', '#3e2370', '#7a4db8']],
+      [0.62, 0.8, ['#b0203a', '#c8344a', '#8e1a30', '#f4f1e8']],
+      [0.8, 1, ['#f4d22a', '#f7de48', '#e9c21c']],
+    ];
+    for (const [v0, v1, cols] of rows) {
+      for (let i = 0; i < 900; i++) {
+        const py = (v0 + rand() * (v1 - v0)) * 128;
+        const px = rand() * 256;
+        x.fillStyle = pick(cols);
+        const r = 2.2 + rand() * 2.6;
+        for (const ox of [0, -256, 256]) {
+          x.beginPath();
+          x.arc(px + ox, py, r, 0, Math.PI * 2);
+          x.fill();
+        }
+      }
+    }
+    T.beds = texture(cv, opt);
+  }
+
+  // --- the institute's name in bronze letters over its portico, as the photograph shows it
+  {
+    const [cv, x] = canvas(2048, 128);
+    x.clearRect(0, 0, 2048, 128);
+    x.font = 'bold 92px Georgia, "Times New Roman", serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    const text = 'SAMARQAND DAVLAT CHET TILLAR INSTITUTI';
+    const w = x.measureText(text).width;
+    x.save();
+    x.translate(1024, 66);
+    x.scale(Math.min(1, 1980 / w), 1);
+    x.fillStyle = 'rgba(40,28,12,0.9)';
+    x.fillText(text, 3, 4);
+    x.fillStyle = '#c29a52';
+    x.fillText(text, 0, 0);
+    x.restore();
+    const t = texture(cv, opt);
+    t.wrapS = t.wrapT = 1001; // ClampToEdgeWrapping
+    T.sign = t;
+  }
+
   // --- a flowerbed seen from a few metres: dense small blooms over dark leaves (1.6 m a tile)
   {
     const [cv, x] = canvas(256, 256);

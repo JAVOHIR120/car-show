@@ -145,7 +145,9 @@ export class Ride {
     scene.add(city.group);
     scene.background = city.sky.background;
     scene.backgroundBlurriness = 0;
-    scene.backgroundIntensity = 1;
+    // the sky a little below the light it gives: the deep blue of a clear Samarkand day (at full
+    // strength the film curve washed it pale)
+    scene.backgroundIntensity = 0.78;
     scene.environment = city.sky.environment;
     scene.environmentIntensity = 1;
     scene.fog = city.fog;

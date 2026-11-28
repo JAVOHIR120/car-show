@@ -195,6 +195,8 @@ const SHAPES = [
   { name: 'terak', trunk: 0.16, girth: 0.017, crown: [0.57, 0.115, 0.43], limbs: 0, cards: 120, leaf: [0.1, 0.19, 0.06] },
   // a spruce or a thuja of the parks: a cone of dark blue-green, a short trunk
   { name: 'archa', trunk: 0.1, girth: 0.02, crown: [0.55, 0.21, 0.46], limbs: 0, cards: 150, leaf: [0.055, 0.13, 0.085], cone: true },
+  // a street tree clipped into a ball (Samarkand plants them along its streets): a bare trunk, a dense round head
+  { name: 'shar', trunk: 0.45, girth: 0.032, crown: [0.72, 0.31, 0.27], limbs: 0, cards: 190, leaf: [0.1, 0.21, 0.065], globe: true },
 ];
 const LOD = [
   { cards: 1.6, size: 0.185, sides: 7, limbs: true },
@@ -229,7 +231,7 @@ function crownCards(shape, seed) {
   }
   // A real crown is clumps of foliage on its branches, with sky between them: the cards gather
   // round a few clump centres near the crown's surface instead of filling it evenly.
-  const K = shape.limbs ? 9 : 7;
+  const K = shape.globe ? 22 : shape.limbs ? 9 : 7;
   const clumps = [];
   for (let k = 0; k < K; k++) {
     let d;
@@ -238,7 +240,8 @@ function crownCards(shape, seed) {
     } while (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 1 || d[1] < -0.4);
     const dl = Math.hypot(...d) || 1;
     const depth = 0.55 + 0.3 * rand();
-    clumps.push([(d[0] / dl) * depth, (d[1] / dl) * depth, (d[2] / dl) * depth, 0.32 + rand() * 0.16]);
+    const deep = shape.globe ? 0.78 + 0.18 * rand() : depth;
+    clumps.push([(d[0] / dl) * deep, (d[1] / dl) * deep, (d[2] / dl) * deep, shape.globe ? 0.3 : 0.32 + rand() * 0.16]);
   }
   for (let i = 0; i < n; i++) {
     const cl = clumps[Math.floor(rand() * K)];
