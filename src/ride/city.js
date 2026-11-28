@@ -100,6 +100,9 @@ const FENCE_PLINTH = new Color('#7c3428');
 const NEO_WHITE = new Color('#f3efe5');
 const NEO_ROOF = new Color('#9aa1a7');
 const NEO_BRONZE = new Color('#a8854f');
+const FENCE_BLACK = new Color('#1d1e1f');
+const BENCH_WOOD = new Color('#7a5236');
+const LANTERN_GLASS = new Color('#f4ead0');
 
 /**
  * An upright slab from a to b (a wall, a gate, a canopy): both faces and the top, and the
@@ -1052,6 +1055,105 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     band(ring(tall, r0 * 2.6), ring(tall * 0.45, r0 * 4.5));
   }
 
+  /**
+   * The low black railing round a park where it meets a street (not across its paths).
+   */
+  function parkFence(batch, ring) {
+    const n = ring.length / 2;
+    const sign = ringArea(ring) > 0 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = ring[i * 2];
+      const az = ring[i * 2 + 1];
+      const len = Math.hypot(ring[j * 2] - ax, ring[j * 2 + 1] - az);
+      if (len < 3) continue;
+      const ux = (ring[j * 2] - ax) / len;
+      const uz = (ring[j * 2 + 1] - az) / len;
+      const nx = uz * sign; // outwards
+      const nz = -ux * sign;
+      // only where a street runs along this side
+      const mx = ax + ux * len * 0.5 + nx * 4;
+      const mz = az + uz * len * 0.5 + nz * 4;
+      const street = index.roadAt(mx, mz);
+      if (!street || street.kind > ROAD.service) continue;
+      let run = null;
+      const flush = (t) => {
+        if (run !== null && t - run > 2.4) {
+          const P = (q) => [ax + ux * q - nx * 0.4, az + uz * q - nz * 0.4];
+          const [x0, z0] = P(run);
+          const [x1, z1] = P(t);
+          beam(batch, [x0, 0.85, z0], [x1, 0.85, z1], 0.02, FENCE_BLACK);
+          beam(batch, [x0, 0.18, z0], [x1, 0.18, z1], 0.015, FENCE_BLACK);
+          for (let q = run; q <= t + 0.01; q += 2.4) {
+            const [px, pz] = P(Math.min(q, t));
+            beam(batch, [px, 0, pz], [px, 0.92, pz], 0.025, FENCE_BLACK);
+          }
+          for (let q = run + 0.3; q < t; q += 0.3) {
+            const [px, pz] = P(q);
+            beam(batch, [px, 0.18, pz], [px, 0.85, pz], 0.006, FENCE_BLACK);
+          }
+        }
+        run = null;
+      };
+      for (let t = 0; t <= len; t += 1.2) {
+        const px = ax + ux * t - nx * 0.4;
+        const pz = az + uz * t - nz * 0.4;
+        const here = index.roadAt(px, pz);
+        const open = (here && here.kind >= ROAD.pedestrian) || inScan(px, pz);
+        if (open) flush(t);
+        else if (run === null) run = t;
+      }
+      flush(len);
+    }
+  }
+
+  /** Benches and classic lanterns along a promenade, facing it. */
+  function alleyFurniture(batch, r) {
+    const p = r.pts;
+    const half = r.width / 2;
+    let along = rnd(r.pts.length, 5) * 20;
+    let side = 1;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const len = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+      if (len < 0.5) continue;
+      const ux = (p[i + 2] - p[i]) / len;
+      const uz = (p[i + 3] - p[i + 1]) / len;
+      const nx = -uz;
+      const nz = ux;
+      for (; along < len; along += 13) {
+        side = -side;
+        const at = (t, d) => [p[i] + ux * t + nx * d * side, p[i + 1] + uz * t + nz * d * side];
+        if (inScan(...at(along, 0))) continue;
+        if (Math.floor(along / 13) % 2 === 0) {
+          // a bench: two black iron ends, a wooden seat and back
+          const [b0x, b0z] = at(along - 0.9, half + 0.55);
+          const [b1x, b1z] = at(along + 0.9, half + 0.55);
+          slab(batch, b0x, b0z, b1x, b1z, 0.42, 0.47, 0.45, BENCH_WOOD, { under: true });
+          const [k0x, k0z] = at(along - 0.9, half + 0.8);
+          const [k1x, k1z] = at(along + 0.9, half + 0.8);
+          slab(batch, k0x, k0z, k1x, k1z, 0.55, 0.9, 0.05, BENCH_WOOD);
+          for (const t of [along - 0.8, along + 0.8]) {
+            const [e0x, e0z] = at(t, half + 0.33);
+            const [e1x, e1z] = at(t, half + 0.82);
+            slab(batch, e0x, e0z, e1x, e1z, 0, 0.47, 0.05, FENCE_BLACK);
+          }
+        } else {
+          // a classic lantern: a black post, a crossbar, two lamps
+          const [lx, lz] = at(along, half + 0.5);
+          column(batch, lx, lz, 0, 3.6, 0.07, FENCE_BLACK);
+          const [a0x, a0z] = at(along - 0.55, half + 0.5);
+          const [a1x, a1z] = at(along + 0.55, half + 0.5);
+          beam(batch, [a0x, 3.5, a0z], [a1x, 3.5, a1z], 0.03, FENCE_BLACK);
+          for (const [x, z] of [[a0x, a0z], [a1x, a1z]]) {
+            slab(batch, x - 0.13, z, x + 0.13, z, 3.12, 3.45, 0.26, LANTERN_GLASS, { under: true });
+            slab(batch, x - 0.17, z, x + 0.17, z, 3.45, 3.52, 0.34, FENCE_BLACK, { under: true });
+          }
+        }
+      }
+      along -= len;
+    }
+  }
+
   function buildCell(cell) {
     const job = cellJob(cell);
     while (!job.next().done);
@@ -1078,7 +1180,10 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       else if (a.kind === AREA.fountain) fountain(L, B, a.ring);
       else {
         polygon(L.green, a.ring, [], 0, 4, GREEN[a.kind] ?? WHITE);
-        if (a.kind === AREA.park) flowerbeds(L.flowers, a.ring);
+        if (a.kind === AREA.park) {
+          flowerbeds(L.flowers, a.ring);
+          parkFence(B.roof, a.ring);
+        }
       }
     }
     for (const s of cell.streams) ribbon(L.water, s.pts, s.width / 2, 0, 1);
@@ -1123,6 +1228,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         }
         if (piece.length >= 4) ribbon(batch, piece, half, 0, tile);
       }
+      if (r.kind === ROAD.footway && r.width >= 4) alleyFurniture(B.roof, r);
       // paint: stops ten metres short of a junction
       if (r.kind > ROAD.tertiary) continue;
       const from = straight(nodes.get(nodeKey(p[0], p[1]))) ? 0 : 10;
@@ -1238,7 +1344,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       for (const i of cell.trees) {
         const size = data.trees[i + 2];
         const r = rnd(i, 7);
-        byShape[size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
+        byShape[size === 3 ? 3 : size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
       }
       for (let shape = 0; shape < byShape.length; shape++) {
         const list = byShape[shape];
@@ -1249,8 +1355,8 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         const sub = new Uint8Array(n);
         list.forEach((i, k) => {
           const size = data.trees[i + 2];
-          const height = shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
-          const girth = height * (0.9 + rnd(i, 2) * 0.26);
+          const height = shape === 3 ? 5.5 + rnd(i, 1) * 6 : shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
+          const girth = height * (shape === 3 ? 0.95 : 0.9 + rnd(i, 2) * 0.26);
           quat.setFromAxisAngle(up, rnd(i, 3) * Math.PI * 2);
           mtx.compose(pos.set(data.trees[i], 0, data.trees[i + 1]), quat, scl.set(girth, height, girth));
           mtx.toArray(mats, k * 16);

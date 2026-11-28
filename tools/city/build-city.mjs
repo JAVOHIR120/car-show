@@ -412,6 +412,9 @@ for (const e of elements) {
   let width = metres(t.width);
   const lanes = metres(t.lanes);
   if (!(width > 1)) width = lanes >= 1 && kind <= 3 ? lanes * 3.5 + 1 : ROAD_WIDTH[kind];
+  // a long footway with no width given is a promenade (the boulevards' central alleys are
+  // five or six metres of paving), not a garden path
+  if (kind === 6 && !(metres(t.width) > 1) && pts.slice(1).reduce((sum, q, i) => sum + dist(q, pts[i]), 0) >= 150) width = 5.2;
   if (kind <= 2) width = Math.max(width, ROAD_WIDTH[kind] * 0.75);
   const line = simplifyLine(cleanLine(pts), kind >= 5 ? 0.35 : 0.2);
   if (line.length < 2) continue;
@@ -576,14 +579,49 @@ for (const r of roads) {
 for (const a of areas) {
   if (a.kind !== AREA.park && a.kind !== AREA.wood && a.kind !== AREA.grave) continue;
   const b = bbox(a.ring);
-  const per = a.kind === AREA.wood ? 55 : a.kind === AREA.grave ? 220 : 210; // m2 per tree
+  const per = a.kind === AREA.wood ? 55 : a.kind === AREA.grave ? 220 : 420; // m2 per tree (the paths get rows too)
   const want = Math.min(900, Math.round(Math.abs(ringArea(a.ring)) / per));
   let seed = Math.round(Math.abs(a.ring[0][0] * 31 + a.ring[0][1] * 17));
   for (let k = 0, tries = 0; k < want && tries < want * 6; tries++) {
     const x = b.minX + rnd(seed++, 5) * (b.maxX - b.minX);
     const z = b.minZ + rnd(seed++, 6) * (b.maxZ - b.minZ);
     if (!inRing([x, z], a.ring) || !freeSpot(x, z, 1.6)) continue;
-    if (plant(x, z, Math.floor(rnd(seed++, 8) * 3), a.kind === AREA.wood ? 5 : 6.5)) k++;
+    // a city park: a fifth of its trees are conifers (spruce, thuja), size code 3
+    const size = a.kind === AREA.park && rnd(seed++, 9) < 0.22 ? 3 : Math.floor(rnd(seed++, 8) * 3);
+    if (plant(x, z, size, a.kind === AREA.wood ? 5 : 6.5)) k++;
+  }
+}
+// Rows of trees along the paths through the parks, as they are planted: big plane trees every
+// nine metres or so on both sides of an alley, here and there a conifer.
+{
+  const parkGrid = new Grid(80);
+  for (const a of areas) if (a.kind === AREA.park) parkGrid.insertBox(bbox(a.ring), a.ring);
+  const inPark = (x, z) => {
+    for (const ring of parkGrid.near(x, z, 1)) if (inRing([x, z], ring)) return true;
+    return false;
+  };
+  for (const r of roads) {
+    if (r.kind !== 5 && r.kind !== 6) continue;
+    const off = r.width / 2 + 1.7;
+    let along = rnd(r.id, 21) * 9;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const len = dist(a, b);
+      if (len < 0.5) continue;
+      const dx = (b[0] - a[0]) / len;
+      const dz = (b[1] - a[1]) / len;
+      for (; along < len; along += 8.5 + rnd(r.id, trees.length) * 2) {
+        for (const s of [-1, 1]) {
+          const x = a[0] + dx * along - dz * off * s;
+          const z = a[1] + dz * along + dx * off * s;
+          if (!inPark(x, z) || !freeSpot(x, z, 1.4, r)) continue;
+          const pick = rnd(r.id, trees.length + 3);
+          plant(x, z, pick < 0.12 ? 3 : pick < 0.8 ? 2 : 1, 5.5);
+        }
+      }
+      along -= len;
+    }
   }
 }
 

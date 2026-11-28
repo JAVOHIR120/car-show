@@ -193,6 +193,8 @@ const SHAPES = [
   { name: 'chinor', trunk: 0.34, girth: 0.024, crown: [0.66, 0.33, 0.33], limbs: 5, cards: 150, leaf: [0.12, 0.2, 0.06] },
   { name: 'round', trunk: 0.3, girth: 0.02, crown: [0.63, 0.37, 0.3], limbs: 4, cards: 130, leaf: [0.11, 0.21, 0.05] },
   { name: 'terak', trunk: 0.16, girth: 0.017, crown: [0.57, 0.115, 0.43], limbs: 0, cards: 120, leaf: [0.1, 0.19, 0.06] },
+  // a spruce or a thuja of the parks: a cone of dark blue-green, a short trunk
+  { name: 'archa', trunk: 0.1, girth: 0.02, crown: [0.55, 0.21, 0.46], limbs: 0, cards: 150, leaf: [0.055, 0.13, 0.085], cone: true },
 ];
 const LOD = [
   { cards: 1.6, size: 0.185, sides: 7, limbs: true },
@@ -206,6 +208,25 @@ function crownCards(shape, seed) {
   const [cy, rw, rh] = shape.crown;
   const out = [];
   const n = Math.round(shape.cards * LOD[0].cards);
+  if (shape.cone) {
+    // tiers of branches round a cone, widest at the foot, a point at the top
+    const y0 = cy - rh;
+    for (let i = 0; i < n; i++) {
+      const t = 1 - Math.sqrt(rand()); // more at the foot, where the cone is wide
+      const a = rand() * Math.PI * 2;
+      const r = rw * (1 - t) * (0.7 + 0.3 * rand());
+      const d = [Math.cos(a), 0.25, Math.sin(a)];
+      const c = [d[0] * r, y0 + t * rh * 2, d[2] * r];
+      const face = [d[0] + (rand() - 0.5), 0.6 + rand() * 0.4, d[2] + (rand() - 0.5)];
+      const fl = Math.hypot(...face);
+      const nn = [d[0] * 0.8, 0.6, d[2] * 0.8];
+      const nl = Math.hypot(...nn);
+      const light = 0.7 + 0.3 * t;
+      const col = [shape.leaf[0] * 8 * light, shape.leaf[1] * 5 * light * (0.92 + rand() * 0.16), shape.leaf[2] * 8 * light];
+      out.push({ c, face: face.map((q) => q / fl), n: nn.map((q) => q / nl), col, size: LOD[0].size * (0.75 + rand() * 0.4) * (0.6 + 0.6 * (1 - t)), spin: rand() * Math.PI * 2 });
+    }
+    return out;
+  }
   // A real crown is clumps of foliage on its branches, with sky between them: the cards gather
   // round a few clump centres near the crown's surface instead of filling it evenly.
   const K = shape.limbs ? 9 : 7;
