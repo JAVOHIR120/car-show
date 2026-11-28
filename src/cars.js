@@ -248,6 +248,81 @@ export const CARS = [
     },
     audio: 'camaro-zl1',
   },
+  {
+    id: 'nexia2',
+    make: 'Daewoo',
+    name: 'Nexia 2',
+    year: '2008–2016 · N150',
+    layout: 'Qator-4 · 1.5 l · old yuritma',
+    blurb:
+      'O‘zbekiston yo‘llarining eng ko‘p uchraydigan mashinasi: Asakada (GM Uzbekistan) yig‘ilgan sedan. 1.5 litrli 8 klapanli dvigatel, 5 pog‘onali mexanik quti, old yuritma. Ovozi haqiqiy yozuvdan: xuddi shunday sodda 8 klapanli to‘rt silindrli dvigatel (Skoda Octavia 1.6), egzoz yonida yozib olingan.',
+    specs: [
+      ['Dvigatel', '1.5 l · A15SMS · qator-4 · 8V'],
+      ['Quvvat', '80 o.k. · 123 N·m'],
+      ['0–100 km/soat', '12.5 s'],
+      ['Maks. tezlik', '175 km/soat'],
+    ],
+    credit: 'Model: “Daewoo Nexia 2” by Q.SARDOR (Sketchfab), CC BY 4.0.',
+    model: { url: '/models/nexia2.glb', yaw: 0, length: 4.482 },
+    // the driver's eye (car metres, +X the car's left, +Z ahead); the wheel is part of the cabin mesh
+    cockpit: { eye: [0.36, 1.16, -0.3] },
+    drive: 'fwd',
+    glass: [{ match: /^Black_Opaque__Glass$/, tint: '#0d1114', opacity: 0.42 }],
+    paint: {
+      match: /^Car_Paint_PL$/,
+      options: [
+        { name: 'Summit White', hex: '#f0f0ec' },
+        { name: 'Switchblade Silver', hex: '#b6b9bc' },
+        { name: 'Mokriy asfalt', hex: '#4a4e53' },
+        { name: 'Qora', hex: '#121315' },
+        { name: 'Bordo', hex: '#5a1420' },
+        { name: 'Moviy', hex: '#1d3a6b' },
+      ],
+    },
+    materialTweaks: [
+      // solid factory paint under a clear coat, not a metallic flake
+      { match: /^Car_Paint_PL$/, set: { metalness: 0.1, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.05 } },
+      { match: /^chrome$/, set: { metalness: 1, roughness: 0.1 } },
+      { match: /^AR3DMat_Procedural_Realistic_Mirror$/, set: { metalness: 1, roughness: 0.04 } },
+      // the plastic wheel covers over the steel wheels: silver-grey, not body white
+      { match: /^material$/, set: { color: '#a9adb1', metalness: 0.55, roughness: 0.38 } },
+    ],
+    lights: [
+      { match: /^redglass$/, on: 2.6, off: 0 },
+      { match: /^orangeglass$/, on: 0, off: 0 },
+    ],
+    // the model names its axles the wrong way round: which pair steers and drives (front-wheel
+    // drive) follows where the wheels stand, not their names
+    wheels: [
+      { node: 'wheel_front_left', static: /mattemetal|_black_/ },
+      { node: 'wheel_front_right', static: /mattemetal|_black_/ },
+      { node: 'wheel_rear_left', static: /mattemetal|_black_/ },
+      { node: 'wheel_rear_right', static: /mattemetal|_black_/ },
+    ],
+    // A15SMS: 80 hp at 5600 rpm, 123 N·m at 3200; F15 five-speed gearbox, 185/60 R14 tyres.
+    drivetrain: {
+      idleRpm: 870,
+      redline: 6000,
+      launchRpm: 1900,
+      gears: [3.545, 1.952, 1.276, 0.971, 0.763],
+      finalDrive: 4.18,
+      wheelRadius: 0.289,
+      accel: 4.3,
+      engineBrake: 1.1,
+      drag: 0.00025,
+      revUp: 3.2,
+      revDown: 2.2,
+      revUpMax: 4600,
+      revDownMax: 2300,
+      shiftTime: 0.34,
+      stopTime: 0.7,
+      startProfile: [
+        [0, 0],
+        [1.1, 870],
+      ],
+    },
+    audio: 'nexia2',
+  },
 ];
 
 export const carById = (id) => CARS.find((c) => c.id === id) ?? CARS[0];

@@ -1,0 +1,156 @@
+{
+  "id": "nexia2",
+  "credit": "Engine: Skoda Octavia 1.6 MPI (2008, an eight-valve inline-four like the Nexia’s), recorded by Pole Position Production · Sonniss #GameAudioGDC bundle",
+  "loops": [
+    {
+      "file": "loop_0870.mp3",
+      "rpm": 870,
+      "loopStart": 0.06,
+      "loopEnd": 3.64621,
+      "levelDb": 0
+    },
+    {
+      "file": "loop_1570.mp3",
+      "rpm": 1570,
+      "loopStart": 0.06,
+      "loopEnd": 0.74781,
+      "levelDb": 1
+    },
+    {
+      "file": "loop_2032.mp3",
+      "rpm": 2032,
+      "loopStart": 0.06,
+      "loopEnd": 0.65063,
+      "levelDb": 2
+    },
+    {
+      "file": "loop_2163.mp3",
+      "rpm": 2163,
+      "loopStart": 0.06,
+      "loopEnd": 0.67023,
+      "levelDb": 2.5
+    },
+    {
+      "file": "loop_2762.mp3",
+      "rpm": 2762,
+      "loopStart": 0.06,
+      "loopEnd": 0.66833,
+      "levelDb": 3.5
+    },
+    {
+      "file": "loop_3100.mp3",
+      "rpm": 3100,
+      "loopStart": 0.06,
+      "loopEnd": 0.64069,
+      "levelDb": 4.5
+    },
+    {
+      "file": "loop_4036.mp3",
+      "rpm": 4036,
+      "loopStart": 0.06,
+      "loopEnd": 0.56542,
+      "levelDb": 6.5
+    },
+    {
+      "file": "loop_5306.mp3",
+      "rpm": 5306,
+      "loopStart": 0.06,
+      "loopEnd": 0.55752,
+      "levelDb": 8.5
+    },
+    {
+      "file": "loop_6012.mp3",
+      "rpm": 6012,
+      "loopStart": 0.06,
+      "loopEnd": 0.55898,
+      "levelDb": 9.5
+    }
+  ],
+  "start": {
+    "file": "start.mp3",
+    "duration": 7.5,
+    "runAt": 0.6,
+    "profile": [
+      [
+        0,
+        0
+      ],
+      [
+        0.3,
+        220
+      ],
+      [
+        0.7,
+        1420
+      ],
+      [
+        1.6,
+        1300
+      ],
+      [
+        1.9,
+        1600
+      ],
+      [
+        2.6,
+        2400
+      ],
+      [
+        3,
+        1650
+      ],
+      [
+        3.4,
+        1500
+      ],
+      [
+        4,
+        1260
+      ],
+      [
+        5.2,
+        1620
+      ],
+      [
+        6,
+        1250
+      ],
+      [
+        6.6,
+        1000
+      ],
+      [
+        7.5,
+        880
+      ]
+    ]
+  },
+  "stop": {
+    "file": "stop.mp3",
+    "duration": 2.6,
+    "offAt": 0.7
+  },
+  "horn": {
+    "file": "horn.mp3",
+    "duration": 1.6,
+    "loopStart": 0.25,
+    "loopEnd": 0.4951,
+    "releaseAt": 0.85,
+    "credit": "Horn: Peugeot 307 SW, Pole Position Production"
+  },
+  "shifts": [
+    {
+      "file": "shift_1.mp3",
+      "duration": 0.6
+    },
+    {
+      "file": "shift_2.mp3",
+      "duration": 0.68
+    },
+    {
+      "file": "shift_3.mp3",
+      "duration": 0.42
+    }
+  ],
+  "idleRpm": 870
+}

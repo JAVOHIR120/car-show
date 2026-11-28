@@ -10,6 +10,7 @@ on every screen size).
 |---|---|---|---|---|
 | BMW M4 Coupé (F82) | "BMW M4 f82" | Black Snow (@BlackSnow02) | CC BY 4.0 | https://sketchfab.com/3d-models/bmw-m4-f82-8e87379f40fd40dcac0a751e22c1a188 |
 | Concept GT | "Car Concept" | Eric Chadwick, Darmstadt Graphics Group, © Khronos Group | CC BY 4.0 | Khronos glTF Sample Assets |
+| Daewoo Nexia 2 | "Daewoo Nexia 2" | Q.SARDOR (@qsardor57913) | CC BY 4.0 | https://sketchfab.com/3d-models/daewoo-nexia-2-046bb8f994c3472393551ac7f729a477 |
 | Lamborghini Aventador SVJ | "Lamborghini Aventador with Interior" | BlackCube (@blackcube4) | CC BY 4.0 | https://sketchfab.com/3d-models/lamborghini-aventador-with-interior-36eb1fa54a0d4be695d4cd90c30f4ff1 |
 | Porsche 911 (930) Turbo (downloaded, not on the site yet) | "FREE 1975 Porsche 911 (930) Turbo" | Lionsharp Studios (@lionsharp) | CC BY 4.0 | https://sketchfab.com/3d-models/free-1975-porsche-911-930-turbo-8568d9d14a994b9cae59499f0dbed21e |
 | Mazda RX-7 (downloaded, not on the site yet) | "Mazda RX-7" | wallon (@realwallon) | CC BY 4.0 | https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2 |
@@ -41,6 +42,8 @@ free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2019, 2020).
 | `aventador` horn | Lamborghini Aventador SVJ | Lamborghini Aventador 2014, horn |
 | `camaro-zl1` engine | Concept GT (a fictional car: this is the voice chosen for it) | Chevrolet Camaro ZL1 2014 (6.2 l supercharged V8), at the exhaust: start, fast idle, slow decay, shutdown from one take; 12 loops on the throttle (2250 to 6208 rpm, the top is the car's limiter) and 10 on a closed throttle (2280 to 5390 rpm) from seven slow ramps in gear |
 | `camaro-zl1` horn | Concept GT | Chevrolet Corvette C7 Z06 2016, horn |
+| `nexia2` engine | Daewoo Nexia 2 | Skoda Octavia 1.6 MPI 2008 (an eight-valve inline-four like the Nexia's 1.5 A15SMS; no clean recording of a Nexia itself is in these libraries), on board at the exhaust: start, warm idle, shutdown, nine loops from steady holds in neutral (870 to 6012 rpm, the top is the cut-off), each hold set to the loudness of an engine under load; no closed-throttle layer (none was recorded) |
+| `nexia2` horn | Daewoo Nexia 2 | Peugeot 307 SW, horn |
 | gear shift | all | Ford LTD Crown Victoria 1990, gear shifter |
 
 Exhaust pops are the cars' own: cracks found in the same takes (3 for the M4: its take holds no more real ones; 10 for the

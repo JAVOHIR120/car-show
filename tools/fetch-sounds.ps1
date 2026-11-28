@@ -28,7 +28,9 @@ $files = @(
   @{ item = $y2020; src = 'Pole Position - Porsche 911 ST 1972/Porsche, 911, ST, t19, Onbrd, Idle, Various, Interior, AMBEO2.wav'; dst = 'porsche-911\911st_onb_idle_interior.wav' },
   @{ item = $all; src = 'Pole Position - Camaro ZL1 2014/Camaro_ZL1_t11_Onbrd_On_Idle_Blips_Off_Exhaust_Mix.wav'; dst = 'camaro-zl1\zl1_onb_on_idle_blips_off_exhaust.wav' },
   @{ item = $all; src = 'Pole Position - Camaro ZL1 2014/Camaro_ZL1_t5_Onbrd_Drive_Ramps_Stop_Off_Exhaust_Center_DPA4062.wav'; dst = 'camaro-zl1\zl1_onb_drive_ramps_stop_off_exhaust.wav' },
-  @{ item = $all; src = 'Pole Position - Corvette C7 Z06 2016/Corvette_C7_t10_Var_SFX_Horn_Various_XY_RSM191.wav'; dst = 'corvette-c7\c7_horn.wav' }
+  @{ item = $all; src = 'Pole Position - Corvette C7 Z06 2016/Corvette_C7_t10_Var_SFX_Horn_Various_XY_RSM191.wav'; dst = 'corvette-c7\c7_horn.wav' },
+  @{ item = $y2016; src = 'Pole Position Production - Skoda Octavia 1.6 (2008)/Skoda_Octavia_1.6_t1_onboard_start_stop_idle_blip_steadies_Exhaust_Catalysator.wav'; dst = 'nexia2\skoda_onb_start_idle_blips_steadies_off_exhaust.wav' },
+  @{ item = $y2019; src = 'Pole Position - Peugeot 307 SW 2004/peugeot_307_sw_t23_onbrd_horn_various_AMBEO_1.wav'; dst = 'peugeot-307\peugeot307_horn.wav' }
 )
 
 function Get-RemoteSize([string]$url) {
