@@ -862,7 +862,9 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
   function streetFence(B, w) {
     const p = w.pts;
     const seed = (Math.round(p[0] * 7) * 73856093) ^ (Math.round(p[1] * 7) * 19349663);
-    const h = Math.min(Math.max(w.h, 2.2), 3.1);
+    // the Registan's enclosure (mapped as a city wall) stands about 3.8 m with its coping, as
+    // the photograph from behind it shows; a mapped wall no higher than mapped, the rest 3.1 m
+    const h = Math.min(Math.max(w.h, 2.2), w.kind === 1 ? 3.7 : 3.1);
     const body = FENCE_BODY[Math.floor(rnd(seed, 2) * FENCE_BODY.length)];
     let panel = 0;
     for (let i = 0; i + 3 < p.length; i += 2) {
@@ -1678,7 +1680,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         const size = data.trees[i + 2];
         const r = rnd(i, 7);
         // early spring: plane trees mostly bare (shape 0), some opening their leaves (5)
-        byShape[size === 5 ? 0 : size === 4 ? 4 : size === 3 ? 3 : size === 2 ? (r < 0.25 ? 2 : r < 0.7 ? 0 : 5) : size === 1 ? (r < 0.2 ? 0 : r < 0.4 ? 5 : 1) : 1].push(i);
+        byShape[size === 5 ? 0 : size === 4 || size === 6 ? 4 : size === 3 ? 3 : size === 2 ? (r < 0.25 ? 2 : r < 0.7 ? 0 : 5) : size === 1 ? (r < 0.2 ? 0 : r < 0.4 ? 5 : 1) : 1].push(i);
       }
       for (let shape = 0; shape < byShape.length; shape++) {
         const list = byShape[shape];
@@ -1689,13 +1691,14 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
         const sub = new Uint8Array(n);
         list.forEach((i, k) => {
           const size = data.trees[i + 2];
-          const height = size === 5 ? 19 + rnd(i, 1) * 5 : shape === 4 ? 4.6 + rnd(i, 1) * 1.2 : shape === 3 ? 5.5 + rnd(i, 1) * 6 : shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
+          const height = size === 5 ? 19 + rnd(i, 1) * 5 : size === 6 ? 7 + rnd(i, 1) * 1.2 : shape === 4 ? 4.6 + rnd(i, 1) * 1.2 : shape === 3 ? 5.5 + rnd(i, 1) * 6 : shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
           const girth = height * (size === 5 ? 0.62 : shape === 4 ? 0.85 : shape === 3 ? 0.95 : 0.9 + rnd(i, 2) * 0.26);
           quat.setFromAxisAngle(up, rnd(i, 3) * Math.PI * 2);
           mtx.compose(pos.set(data.trees[i], 0, data.trees[i + 1]), quat, scl.set(girth, height, girth));
           mtx.toArray(mats, k * 16);
-          // each tree its own green, close to white so the limewash stays white
-          const v = 0.8 + rnd(i, 4) * 0.22;
+          // each tree its own green, close to white so the limewash stays white; the big clipped
+          // balls behind the Registan are a deep green, as photographed
+          const v = size === 6 ? 0.58 + rnd(i, 4) * 0.08 : 0.8 + rnd(i, 4) * 0.22;
           cols[k * 3] = v * (0.95 + rnd(i, 5) * 0.12);
           cols[k * 3 + 1] = v;
           cols[k * 3 + 2] = v * (0.9 + rnd(i, 6) * 0.12);

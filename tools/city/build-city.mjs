@@ -490,13 +490,19 @@ for (const e of elements) {
 
 // --- walls, waterways -------------------------------------------------------------------------
 const walls = [];
+// The Registan's enclosure behind the Tilla-Kori madrasa runs nearly straight, a pavement's width
+// (about 5 m) from Zargaron ko'chasi, as aerial imagery and the photograph from that street show;
+// the map bends it 5 m west onto the road's edge.
+const WALL_FIX = new Map([[615792493, [[[-77.7, -113.7], [-72.2, -113.7]]]]]);
 for (const e of elements) {
   const t = e.tags;
   if (e.type !== 'way' || !e.geometry || !t) continue;
   if (/^(wall|city_wall|retaining_wall|fence)$/.test(t.barrier || '')) {
     const kind = t.barrier === 'city_wall' ? 1 : t.barrier === 'fence' ? 2 : 0;
     const h = metres(t.height) > 0.5 ? metres(t.height) : kind === 1 ? 7 : kind === 2 ? 1.8 : 2.4;
-    walls.push({ kind, h, pts: simplifyLine(cleanLine(e.geometry.map(project)), 0.25) });
+    const pts = e.geometry.map(project);
+    for (const [from, to] of WALL_FIX.get(e.id) ?? []) for (const q of pts) if (dist(q, from) < 1) [q[0], q[1]] = to;
+    walls.push({ kind, h, pts: simplifyLine(cleanLine(pts), 0.25) });
   }
 }
 const streams = [];
@@ -718,6 +724,42 @@ for (const e of elements) {
   }
 }
 for (const [x, z, size] of squareTrees) plant(x, z, size, 3);
+// The row of round clipped trees along the west pavement of Zargaron ko'chasi behind the Registan,
+// as the photograph "Wonderful road through Registan" (File: on Wikimedia Commons) and aerial
+// imagery have it: 7 m apart, 5.6 m from the street's middle, from the bend by the Tilla-Kori
+// madrasa's north corner to where the street turns west.
+// The rule leaves that pavement bare (the houses stand close to it). Size code 6: a big clipped ball.
+{
+  const pieces = roads.filter((r) => Math.floor(r.id / 16) === 615791855);
+  for (const r of pieces) {
+    let run = 0; // metres along the street
+    let next = 0; // where the next tree is due
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const len = dist(a, b);
+      if (len < 0.01) continue;
+      const ux = (b[0] - a[0]) / len;
+      const uz = (b[1] - a[1]) / len;
+      for (; next <= run + len; next += 7) {
+        const t = next - run;
+        const cx = a[0] + ux * t;
+        const cz = a[1] + uz * t;
+        if (cz < -158 || cz > -86 || cx < -95 || cx > -70) continue; // the bend and the north-south stretch
+        const off = 5.6;
+        // the west side: of the two offsets, the one farther west
+        const [x, z] = uz > 0 ? [cx - uz * off, cz + ux * off] : [cx + uz * off, cz - ux * off];
+        let inside = false;
+        for (const ring of solidGrid.near(x, z, 2)) {
+          if (inRing([x, z], ring)) inside = true;
+          for (let k = 0, j = ring.length - 1; k < ring.length && !inside; j = k++) if (distToSegment([x, z], ring[j], ring[k]) < 0.6) inside = true;
+        }
+        if (!inside) plant(x, z, 6, 3);
+      }
+      run += len;
+    }
+  }
+}
 for (const r of roads) {
   if (r.kind > 2) continue;
   // tertiary streets are lined with clipped globe trees close together (size code 4), the
