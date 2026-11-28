@@ -20,8 +20,52 @@ import { assetUrl } from '../assetUrl.js';
 // that the trunk takes (its bark and limewash colours are vertex colours). Nothing else shares
 // the picture: seen small and far, a texture is its own average, and bark and whitewash next
 // to the leaves turned distant trees into white specks.
-const LEAF = [0.02, 0.02, 0.98, 0.98];
-const SOLID = [0.003, 0.989, 0.011, 0.997];
+const LEAF = [0.045, 0.045, 0.955, 0.955];
+const SOLID = [0.006, 0.975, 0.025, 0.994];
+
+const CUTOFF = 0.4; // the material's alpha test
+
+/** Share of texels whose alpha is over the cut-off. */
+function coverage(data, cutoff, scale = 1) {
+  let n = 0;
+  const limit = cutoff * 255;
+  for (let i = 3; i < data.length; i += 4) if (data[i] * scale > limit) n++;
+  return n / (data.length / 4);
+}
+
+/**
+ * A chain of halvings of a cut-out picture that keep its coverage: each level's alpha is scaled
+ * until the same share of texels is over the cut-off as in the full picture.
+ */
+function coverageMips(canvas, cutoff) {
+  const first = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  const want = coverage(first, cutoff);
+  const levels = [canvas];
+  let src = canvas;
+  while (src.width > 1) {
+    const w = Math.max(1, src.width >> 1);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = w;
+    const x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, w, w);
+    const img = x.getImageData(0, 0, w, w);
+    let lo = 1;
+    let hi = 8;
+    for (let k = 0; k < 14; k++) {
+      const mid = (lo + hi) / 2;
+      if (coverage(img.data, cutoff, mid) < want) lo = mid;
+      else hi = mid;
+    }
+    const s = (lo + hi) / 2;
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = Math.min(255, img.data[i] * s);
+    x.putImageData(img, 0, 0);
+    levels.push(c);
+    src = c;
+  }
+  return levels;
+}
 
 function seeded(seed) {
   let s = seed >>> 0;
@@ -48,10 +92,15 @@ async function makeAtlas(anisotropy) {
     x.drawImage(leaves, -leaves.width / 2, -leaves.height / 2);
     x.restore();
   }
-  x.clearRect(0, 0, 14, 14);
+  x.clearRect(0, 0, 24, 24);
   x.fillStyle = '#ffffff';
-  x.fillRect(0, 0, 8, 8);
+  x.fillRect(0, 0, 16, 16);
   const t = new CanvasTexture(c);
+  // Our own smaller copies: each keeps as many leaf texels over the cut-off as the full one.
+  // Plain averaging thins the alpha with every halving, and far crowns broke up into specks
+  // that flickered as the car moved.
+  t.mipmaps = coverageMips(c, CUTOFF);
+  t.generateMipmaps = false;
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = anisotropy;
   t.minFilter = LinearMipmapLinearFilter;
@@ -107,14 +156,13 @@ class Soup {
   }
 
   /** A leaf card: a square of side s at c, lying across `face`, shaded with normal n. */
-  card(c, face, s, n, col, rand) {
+  card(c, face, s, n, col, spin) {
     const h = Math.abs(face[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     let ux = [face[1] * h[2] - face[2] * h[1], face[2] * h[0] - face[0] * h[2], face[0] * h[1] - face[1] * h[0]];
     const ul = Math.hypot(...ux) || 1;
     ux = ux.map((q) => q / ul);
     let vx = [face[1] * ux[2] - face[2] * ux[1], face[2] * ux[0] - face[0] * ux[2], face[0] * ux[1] - face[1] * ux[0]];
     // spin the card in its own plane
-    const spin = rand() * Math.PI * 2;
     const cs = Math.cos(spin);
     const sn = Math.sin(spin);
     [ux, vx] = [ux.map((q, i) => q * cs + vx[i] * sn), vx.map((q, i) => q * cs - ux[i] * sn)];
@@ -152,27 +200,12 @@ const LOD = [
   { cards: 0.07, size: 0.64, sides: 3, limbs: false },
 ];
 
-function buildTree(shape, lod, seed) {
-  const rand = seeded(seed);
-  const s = new Soup();
-  const L = LOD[lod];
+/** The near level's leaf cards of a shape: where each sits, how it lies, its light, its size. */
+function crownCards(shape, seed) {
+  const rand = seeded(seed * 31 + 5);
   const [cy, rw, rh] = shape.crown;
-  const BARKC = [0.13, 0.1, 0.075]; // bark
-  // limewash; not on the far tree: a white foot a fraction of a pixel wide only sparkles
-  const LIMEC = lod === 2 ? BARKC : [0.82, 0.8, 0.74];
-  const lime = Math.min(0.1, shape.trunk * 0.42);
-  // trunk: the limewashed foot, then bark into the crown
-  s.tube([0, 0, 0], [0, lime, 0], shape.girth * 1.18, shape.girth, L.sides, SOLID, LIMEC);
-  s.tube([0, lime, 0], [0, cy + (shape.limbs ? -rh * 0.3 : rh * 0.55), 0], shape.girth, shape.girth * 0.5, L.sides, SOLID, BARKC);
-  if (L.limbs) {
-    for (let i = 0; i < shape.limbs; i++) {
-      const a = (i / shape.limbs) * Math.PI * 2 + rand() * 0.8;
-      const from = [0, shape.trunk * (0.82 + rand() * 0.3), 0];
-      const to = [Math.cos(a) * rw * (0.55 + rand() * 0.25), cy + rh * (rand() * 0.5 - 0.1), Math.sin(a) * rw * (0.55 + rand() * 0.25)];
-      s.tube(from, to, shape.girth * 0.5, shape.girth * 0.16, 5, SOLID, BARKC);
-    }
-  }
-  const n = Math.max(5, Math.round(shape.cards * L.cards));
+  const out = [];
+  const n = Math.round(shape.cards * LOD[0].cards);
   for (let i = 0; i < n; i++) {
     // a point in the crown, mostly near its surface, a little more on top than underneath
     let d;
@@ -193,7 +226,40 @@ function buildTree(shape, lod, seed) {
     nn = nn.map((q) => q / nl);
     const light = (0.66 + 0.4 * (d[1] * 0.5 + 0.5)) * (0.72 + 0.28 * depth);
     const col = [shape.leaf[0] * 8 * light * (0.9 + rand() * 0.2), shape.leaf[1] * 5 * light * (0.92 + rand() * 0.16), shape.leaf[2] * 8 * light];
-    s.card(c, face, L.size * (0.8 + rand() * 0.45) * Math.max(0.55, Math.min(1, rw / 0.3 + 0.1)), nn, col, rand);
+    const size = LOD[0].size * (0.8 + rand() * 0.45) * Math.max(0.55, Math.min(1, rw / 0.3 + 0.1));
+    out.push({ c, face, n: nn, col, size, spin: rand() * Math.PI * 2 });
+  }
+  return out;
+}
+
+function buildTree(shape, lod, seed) {
+  const rand = seeded(seed);
+  const s = new Soup();
+  const L = LOD[lod];
+  const [cy, rw, rh] = shape.crown;
+  const BARKC = [0.13, 0.1, 0.075]; // bark
+  // limewash; not on the far tree: a white foot a fraction of a pixel wide only sparkles
+  const LIMEC = lod === 2 ? BARKC : [0.82, 0.8, 0.74];
+  const lime = Math.min(0.1, shape.trunk * 0.42);
+  // trunk: the limewashed foot, then bark into the crown
+  s.tube([0, 0, 0], [0, lime, 0], shape.girth * 1.18, shape.girth, L.sides, SOLID, LIMEC);
+  s.tube([0, lime, 0], [0, cy + (shape.limbs ? -rh * 0.3 : rh * 0.55), 0], shape.girth, shape.girth * 0.5, L.sides, SOLID, BARKC);
+  if (L.limbs) {
+    for (let i = 0; i < shape.limbs; i++) {
+      const a = (i / shape.limbs) * Math.PI * 2 + rand() * 0.8;
+      const from = [0, shape.trunk * (0.82 + rand() * 0.3), 0];
+      const to = [Math.cos(a) * rw * (0.55 + rand() * 0.25), cy + rh * (rand() * 0.5 - 0.1), Math.sin(a) * rw * (0.55 + rand() * 0.25)];
+      s.tube(from, to, shape.girth * 0.5, shape.girth * 0.16, 5, SOLID, BARKC);
+    }
+  }
+  // The far levels draw every few of the near level's cards, larger: the crown keeps its shape
+  // when a tree changes level, instead of every leaf jumping to a new place.
+  const cards = crownCards(shape, seed);
+  const every = Math.max(1, Math.round(LOD[0].cards / L.cards));
+  const grow = L.size / LOD[0].size;
+  for (let i = Math.floor(every / 2); i < cards.length; i += every) {
+    const k = cards[i];
+    s.card(k.c, k.face, k.size * grow, k.n, k.col, k.spin);
   }
   return s.geometry();
 }
@@ -207,7 +273,7 @@ export async function makeTreeKit(anisotropy = 8) {
   const material = new MeshStandardMaterial({
     map,
     vertexColors: true,
-    alphaTest: 0.4,
+    alphaTest: CUTOFF,
     alphaToCoverage: true,
     side: DoubleSide,
     roughness: 0.86,

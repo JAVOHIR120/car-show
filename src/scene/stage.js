@@ -63,6 +63,12 @@ export class Stage {
     const names = gl.getExtension('WEBGL_debug_renderer_info');
     const gpu = names ? String(gl.getParameter(names.UNMASKED_RENDERER_WEBGL)) : '';
     if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) this.quality = 'low';
+    // A laptop's built-in graphics (Chrome on Windows often runs on it even when the laptop has
+    // a discrete card): the street ride takes a lighter load there.
+    this.gpu = gpu;
+    this.gpuWeak = /intel|uhd|iris|mali|adreno|powervr|videocore|radeon\(tm\) graphics|vega \d+ graphics|apple gpu|swiftshader|llvmpipe|software|basic render/i.test(gpu);
+    // the ride may hold the picture below the screen's own pixel density (see Ride)
+    this.pixelCap = Infinity;
     // Wheel motion blur: sub-frame copies per spinning wheel (`?blur=1|2|4|8|16` overrides).
     const blur = Number(new URLSearchParams(window.location.search).get('blur'));
     this.blurCopies = blur || (this.quality === 'high' ? 8 : 1);
@@ -261,6 +267,13 @@ export class Stage {
     load.slow = 0;
   }
 
+  /** Hold the picture at or below this pixel density (Infinity: the screen's own). */
+  setPixelCap(cap) {
+    if (cap === this.pixelCap) return;
+    this.pixelCap = cap;
+    this._resize();
+  }
+
   /** Draw one frame right now (used by captures and after state jumps). */
   renderNow() {
     this.renderer.render(this.scene, this.camera);
@@ -271,7 +284,7 @@ export class Stage {
     if (this.frozen) return; // dev captures pin an exact output size
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, this.pixelCap));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this._applyViewOffset();

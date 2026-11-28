@@ -1,5 +1,6 @@
 // Photo-scanned surfaces (Poly Haven, CC0), lightened for the web by tools (see CREDITS.md):
-// asphalt, pavers, square stone, dry ground, grass, plaster, roofing. Each is one repeating tile.
+// asphalt, pavers, square stone, sandy ground, grass, plaster, yellow brick, profiled roof sheet.
+// Each is one repeating tile.
 import { NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'three';
 import { assetUrl } from '../assetUrl.js';
 
@@ -11,7 +12,9 @@ const FILES = {
   ground: { map: 'ground_d', normalMap: 'ground_n' },
   grass: { map: 'grass_d' },
   wall: { map: 'wall_d' },
-  roof: { map: 'roof_slate_d', normalMap: 'roof_slate_n' },
+  brick: { map: 'brick_d', normalMap: 'brick_n' },
+  // profiled steel, grey: every roof takes its own paint as a vertex colour
+  roof: { map: 'metal_d', normalMap: 'metal_n' },
 };
 
 /** @returns {Promise<Record<string, {map: import('three').Texture, normalMap?: import('three').Texture}>>} */

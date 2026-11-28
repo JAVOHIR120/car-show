@@ -619,8 +619,8 @@ let yardWallKm = 0;
 let yardWalls = 0;
 for (const r of roads) {
   if (r.kind > ROAD.residential) continue;
-  // behind the pavement and the row of trees on a main street; a verge back from the kerb in a lane
-  const off = r.width / 2 + (r.kind <= 2 ? 4.4 : 2);
+  // behind the verge, the aryk and the pavement on a main street; a verge back from the kerb in a lane
+  const off = r.width / 2 + (r.kind <= 2 ? 5.7 : 2);
   for (const side of [-1, 1]) {
     let run = [];
     const flush = () => {
@@ -651,7 +651,7 @@ for (const r of roads) {
         // stands at least its full distance from every stretch of its street.
         let own = true;
         for (let j = 0; own && j < r.pts.length - 1; j++) if (j !== i && distToSegment([x, z], r.pts[j], r.pts[j + 1]) < off - 0.05) own = false;
-        if (own && homesNear(x, z, 45) >= 2 && yardSpot(x, z, 0.9, r, 4.2, 1.2)) run.push([x, z]);
+        if (own && homesNear(x, z, 45) >= 2 && yardSpot(x, z, 0.9, r, 5.6, 1.2)) run.push([x, z]);
         else flush();
       }
     }

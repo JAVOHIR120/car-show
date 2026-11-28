@@ -19,7 +19,7 @@ export class Vehicle {
     this.lateral = 0; // sideways acceleration in g, + to the car's left
     this.wheelbase = 2.8;
     this.length = 4.6;
-    this.radius = 0.92;
+    this.width = 1.9;
     this.bump = 0; // how hard the last contact was, 0..1 (fades)
     this._c = { x: 0, z: 0 };
   }
@@ -29,7 +29,7 @@ export class Vehicle {
     const zs = car.wheels.map((w) => w.pivot.position.z);
     if (zs.length >= 2) this.wheelbase = Math.max(2.2, Math.max(...zs) - Math.min(...zs));
     this.length = car.size.z;
-    this.radius = car.size.x * 0.47;
+    this.width = car.size.x * 0.96; // the body, not the mirrors
   }
 
   place(x, z, heading) {
@@ -66,28 +66,25 @@ export class Vehicle {
     this.x += fx * v * dt;
     this.z += fz * v * dt;
 
-    // Contacts: three circles along the body.
+    // Contacts: the body's footprint, a box, against walls, outlines, trunks and posts.
     let keep = 1;
     this.bump = Math.max(0, this.bump - dt * 2.5);
-    const reach = this.length * 0.5 - this.radius;
-    const lead = v >= 0 ? 1 : -1;
-    for (const at of [lead, 0, -lead]) {
-      const c = this._c;
-      c.x = this.x + fx * reach * at;
-      c.z = this.z + fz * reach * at;
-      const hit = this.index.resolve(c, this.radius);
-      if (!hit) continue;
-      this.x = c.x - fx * reach * at;
-      this.z = c.z - fz * reach * at;
+    const c = this._c;
+    c.x = this.x;
+    c.z = this.z;
+    const hit = this.index.resolveBox(c, fx, fz, this.length / 2, this.width / 2);
+    if (hit) {
+      this.x = c.x;
+      this.z = c.z;
       // how squarely the car was driving into it
       const into = -(fx * hit.nx + fz * hit.nz) * Math.sign(v || 1);
       if (into > 0) {
-        keep = Math.min(keep, Math.max(0, 1 - hit.depth * (1.2 + 5 * into)));
+        keep = Math.max(0, 1 - hit.depth * (1.2 + 5 * into));
         this.bump = Math.max(this.bump, Math.min(1, into * speed * 0.12));
-        // a glancing touch turns the nose along the wall
-        if (at === lead) {
+        // a glancing touch turns the nose along the wall (a square hit just stops the car)
+        if (into < 0.75) {
           const turn = hit.nx * Math.cos(this.heading) - hit.nz * Math.sin(this.heading);
-          this.heading += Math.sign(turn) * Math.min(0.5, hit.depth * 0.6) * lead;
+          this.heading += Math.sign(turn) * Math.min(0.3, hit.depth * 0.5) * (1 - into) * Math.sign(v || 1);
         }
       }
     }

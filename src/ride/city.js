@@ -10,6 +10,8 @@
 // junction) the overlap cannot be seen.
 import {
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DataTexture,
@@ -19,11 +21,15 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
+  Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PMREMGenerator,
   Quaternion,
+  Sphere,
   Vector3,
 } from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -39,6 +45,16 @@ import { Batch, polygon, ribbon, dashes, disc, walls, offsets, ringCentre, ringA
 import { BUILDING, ROAD, AREA, rnd } from './cityData.js';
 
 const CELL = 400; // metres: the city is built and dropped in squares of this size
+// Inside a square, the sun's shadow casters and the detail of the trees are chosen in smaller
+// squares, so that only what is near the car is drawn into the shadow map or drawn in full.
+const SUB = 100;
+const SUBS = CELL / SUB;
+// A square is built a little at a time: at most this many milliseconds of each frame.
+const SLICE_MS = 3;
+// What each camera sees: the picture sees layer 1 (the city) and 0 (the car, the scans); the
+// sun's shadow camera sees layer 2 (the near squares' casters) and 0.
+export const VIEW_LAYER = 1;
+export const SHADOW_LAYER = 2;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const colors = (list) => list.map((h) => new Color(h));
 
@@ -55,8 +71,6 @@ const WALL = {
 };
 const WALL_KEYS = ['house', 'block', 'civic', 'historic', 'shed', 'church'];
 const ROOF_FLAT = colors(['#6b6a66', '#77746d', '#5f5e5b', '#857f73']);
-// slate ("shifer") roofs: grey, weathered, and painted red-brown
-const ROOF_SLATE = colors(['#ffffff', '#d9d6cf', '#c4c0b8', '#e9c6b4', '#c79a86', '#b9b6ae']);
 const GARDEN_WALL = new Color('#d6cab3');
 const CITY_WALL = new Color('#b89a6c');
 const WHITE = new Color('#ffffff');
@@ -68,6 +82,15 @@ const PAINT = new Color('#ecebe4');
 const YARD_WALL = colors(['#efe9dc', '#e4d8c0', '#d9c8a8', '#c9b796', '#e8e2d6', '#cfc9be', '#dfd0b2', '#f3efe6']);
 const GATE = colors(['#3d6aa8', '#2f7f8c', '#4c8a5e', '#7a5236', '#8a3d32', '#c9ccd0', '#5b6770', '#2f5d8f']);
 const CANOPY = new Color('#8a8479');
+// brick-faced buildings keep the brick's own colour, a shade apart
+const BRICK_TINT = colors(['#ffffff', '#f6efe4', '#efe6d8', '#fbf4ea', '#e9dfd0']);
+// painted profiled steel: the roofs of Samarkand (green, blue, red-brown, plain galvanised)
+const ROOF_METAL = colors(['#4f8c5c', '#3f8a55', '#3d6fa6', '#4a7fb8', '#9b4a34', '#8a3f2e', '#c8ccd0', '#b3b8bd', '#3f9696']);
+// the yellow gas pipe that runs along every street wall and arches over every gate
+const GAS = new Color('#e3b51f');
+const BALCONY = colors(['#ece9e2', '#d8dfe7', '#d3dccf', '#e8dfcf', '#cbd5df', '#f2f0ea', '#e3d2bd']);
+const BALCONY_GLASS = new Color('#3b4a55');
+const VERGE = new Color('#b6c08a'); // the dry grass of the street verges
 
 /**
  * An upright slab from a to b (a wall, a gate, a canopy): both faces and the top, and the
@@ -113,6 +136,89 @@ function slab(batch, ax, az, bx, bz, y0, y1, thick, col, { tile = 3, uv = null, 
     batch.v(ax - hx, y, az - hz, 0, ny, 0, 0, thick / tile, col);
     triFacing(batch, base, base + 1, base + 2, 0, ny, 0);
     triFacing(batch, base, base + 2, base + 3, 0, ny, 0);
+  }
+}
+
+/** A square bar between two points (a pipe, a bracket): four sides, half width r. */
+function beam(batch, a, b, r, col) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const dz = b[2] - a[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-3) return;
+  const d = [dx / len, dy / len, dz / len];
+  const h = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u = [d[1] * h[2] - d[2] * h[1], d[2] * h[0] - d[0] * h[2], d[0] * h[1] - d[1] * h[0]];
+  const ul = Math.hypot(...u);
+  u = u.map((q) => q / ul);
+  const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const sides = [u, v, u.map((q) => -q), v.map((q) => -q)];
+  for (let k = 0; k < 4; k++) {
+    const n = sides[k];
+    const m = sides[(k + 1) % 4];
+    const base = batch.vertexCount;
+    for (const [p, s, t] of [[a, 1, 1], [b, 1, 1], [b, 1, -1], [a, 1, -1]]) {
+      // the face between two corners of the square section, facing out along n
+      const off = [0, 1, 2].map((i) => (n[i] + m[i] * t) * r * s);
+      batch.v(p[0] + off[0], p[1] + off[1], p[2] + off[2], n[0], n[1], n[2], 0, 0, col);
+    }
+    triFacing(batch, base, base + 1, base + 2, n[0], n[1], n[2]);
+    triFacing(batch, base, base + 2, base + 3, n[0], n[1], n[2]);
+  }
+}
+
+/**
+ * Balconies of a block of flats: on every storey above the ground floor, on about a third of
+ * the bays, a slab with a parapet; half of them glazed in, as most are.
+ */
+function balconies(batch, ring, top, storey, bay, seed) {
+  const n = ring.length / 2;
+  const sign = ringArea(ring) > 0 ? 1 : -1;
+  const storeys = Math.max(1, Math.round(top / storey));
+  if (storeys < 3) return;
+  const sh = top / storeys;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = ring[i * 2];
+    const az = ring[i * 2 + 1];
+    const len = Math.hypot(ring[j * 2] - ax, ring[j * 2 + 1] - az);
+    const bays = Math.round(len / bay);
+    if (bays < 3) continue;
+    const ux = (ring[j * 2] - ax) / len;
+    const uz = (ring[j * 2 + 1] - az) / len;
+    const nx = uz * sign;
+    const nz = -ux * sign;
+    const bw = len / bays;
+    const col = BALCONY[Math.floor(rnd(seed, i + 40) * BALCONY.length)];
+    for (let s = 1; s < storeys; s++) {
+      for (let k = 0; k < bays; k++) {
+        const r = rnd(seed, i * 977 + s * 31 + k);
+        if (r > 0.33) continue;
+        const glazed = rnd(seed, i * 977 + s * 31 + k + 5000) < 0.55;
+        const c0 = (k + 0.11) * bw;
+        const c1 = (k + 0.89) * bw;
+        const depth = 1.05;
+        const y = s * sh;
+        const P = (t, out) => [ax + ux * t + nx * out, az + uz * t + nz * out];
+        const [f0x, f0z] = P(c0, depth);
+        const [f1x, f1z] = P(c1, depth);
+        const [w0x, w0z] = P(c0, 0.02);
+        const [w1x, w1z] = P(c1, 0.02);
+        const [m0x, m0z] = P(c0, depth / 2);
+        const [m1x, m1z] = P(c1, depth / 2);
+        slab(batch, m0x, m0z, m1x, m1z, y - 0.14, y, depth, col, { under: true }); // the floor slab
+        slab(batch, f0x, f0z, f1x, f1z, y, y + 1.05, 0.08, col); // the parapet
+        slab(batch, w0x, w0z, f0x, f0z, y, y + 1.05, 0.08, col);
+        slab(batch, w1x, w1z, f1x, f1z, y, y + 1.05, 0.08, col);
+        if (glazed && s < storeys) {
+          const g = Math.min(sh - 1.2, 1.5);
+          slab(batch, f0x, f0z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(batch, w0x, w0z, f0x, f0z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(batch, w1x, w1z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(batch, m0x, m0z, m1x, m1z, y + 1.05 + g, y + 1.17 + g, depth, col, { under: true });
+        }
+      }
+    }
   }
 }
 
@@ -284,14 +390,20 @@ async function loadSky(renderer, quality) {
  *        fill: nothing of the drawn city is built inside them, and the car stays outside
  * @param {{x:number, z:number}} [o.start] where the ride begins: that part is built before it returns
  */
-export async function buildCity({ renderer, data, quality, onProgress, regions = [], start = { x: 0, z: 0 } }) {
+export async function buildCity({ renderer, data, quality, weak = false, onProgress, regions = [], start = { x: 0, z: 0 } }) {
   const high = quality === 'high';
-  // how far the city stands built around the eye, and where it is let go again
-  const BUILD = high ? 1300 : 760;
+  // how far the city stands built around the eye, and where it is let go again (a laptop's
+  // built-in graphics gets a shorter reach: the haze closes in sooner)
+  const BUILD = high && !weak ? 1300 : high ? 1000 : 760;
+  // trees in full within NEAR metres of the eye, in part to MID, as a few cards beyond
+  const NEAR = weak || !high ? 45 : 60;
+  const MID = weak || !high ? 160 : 210;
+  // the sun's shadow covers this far round the point the picture is about
+  const SHADOW_R = weak || !high ? 140 : 200;
   const DROP = BUILD + CELL * 0.8;
   const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), high ? 16 : 4);
   const [S, kit] = await Promise.all([loadSurfaces(anisotropy), makeTreeKit(anisotropy)]);
-  const T = makeTextures(anisotropy, S.wall.map.image, high ? 1024 : 512);
+  const T = makeTextures(anisotropy, S.wall.map.image, high ? 1024 : 512, S.brick.map.image);
   const group = new Group();
   group.name = 'samarkand';
   const disposables = [kit];
@@ -326,19 +438,41 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
     water: { mat: layer(2, { color: '#3c6c78', roughness: 0.07 }), order: 2 },
     plaza: { mat: layer(3, { ...S.plaza, roughness: 0.86 }), order: 3 },
     paving: { mat: layer(4, { ...S.pavers, roughness: 0.9 }), order: 4 },
-    kerb: { mat: layer(5, { color: '#b9b5ab', roughness: 0.82 }), order: 5 },
-    lane: { mat: layer(6, { ...S.lane, vertexColors: true, roughness: 0.95 }), order: 6, colors: true },
-    asphalt: { mat: layer(7, { ...S.asphalt, vertexColors: true, roughness: 0.9 }), order: 7, colors: true },
-    paint: { mat: layer(8, { vertexColors: true, roughness: 0.62 }), order: 8, colors: true },
+    verge: { mat: layer(5, { ...S.grass, vertexColors: true, roughness: 0.97 }), order: 5, colors: true },
+    aryk: { mat: layer(6, { color: '#2c2a25', roughness: 0.6 }), order: 6 },
+    kerb: { mat: layer(7, { color: '#b9b5ab', roughness: 0.82 }), order: 7 },
+    lane: { mat: layer(8, { ...S.lane, vertexColors: true, roughness: 0.95 }), order: 8, colors: true },
+    asphalt: { mat: layer(9, { ...S.asphalt, vertexColors: true, roughness: 0.9 }), order: 9, colors: true },
+    paint: { mat: layer(10, { vertexColors: true, roughness: 0.62 }), order: 10, colors: true },
   };
   // the facade sheets mark their glass as polished metal: it mirrors the sky
+  // Road paint fades into the asphalt with distance: a line a few centimetres wide is less than
+  // a pixel far off, and it flickered in and out as the car moved.
+  LAYERS.paint.mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n\tdiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1 ), 0.85 * smoothstep( 30.0, 130.0, length( vViewPosition ) ) );',
+    );
+  };
+  LAYERS.paint.mat.customProgramCacheKey = () => 'road-paint';
+  // the kerb's light strip likewise, into the grey between asphalt and pavement
+  LAYERS.kerb.mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n\tdiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.16 ), 0.7 * smoothstep( 40.0, 160.0, length( vViewPosition ) ) );',
+    );
+  };
+  LAYERS.kerb.mat.customProgramCacheKey = () => 'road-kerb';
   const wallMat = (t) => own(new MeshStandardMaterial({ map: t.map, roughnessMap: t.rough, metalnessMap: t.rough, roughness: 1, metalness: 1, vertexColors: true }));
   const SOLIDS = {
     house: wallMat(T.house),
     block: wallMat(T.block),
+    houseBrick: wallMat(T.houseBrick),
+    blockBrick: wallMat(T.blockBrick),
     roof: own(new MeshStandardMaterial({ vertexColors: true, roughness: 0.74 })),
-    hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.82 })),
+    hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.52 })),
     yard: own(new MeshStandardMaterial({ map: T.plaster, vertexColors: true, roughness: 0.95 })),
+    yardBrick: own(new MeshStandardMaterial({ ...S.brick, vertexColors: true, roughness: 0.92 })),
     gate: own(new MeshStandardMaterial({ map: T.gate, vertexColors: true, roughness: 0.5, metalness: 0.35 })),
   };
   const lampGeo = own(lampGeometry());
@@ -355,7 +489,37 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       0,
       6,
     );
-    addStatic(sheet.mesh(own(new MeshStandardMaterial({ ...S.ground, roughness: 0.97, color: '#e2dccf' })), { name: 'ground' }));
+    const earth = own(new MeshStandardMaterial({ ...S.ground, roughness: 0.97, color: '#e2dccf' }));
+    // bare earth broken by patches of dry grass, laid by a noise in world space (one sand colour
+    // everywhere read as a desert)
+    earth.onBeforeCompile = (shader) => {
+      shader.uniforms.grassMap = { value: S.grass.map };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGround = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform sampler2D grassMap;
+varying vec2 vGround;
+float gHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float gNoise( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( gHash( i ), gHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( gHash( i + vec2( 0.0, 1.0 ) ), gHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+float gN = gNoise( vGround * 0.031 ) * 0.55 + gNoise( vGround * 0.093 ) * 0.3 + gNoise( vGround * 0.41 ) * 0.15;
+float gW = smoothstep( 0.44, 0.62, gN );
+vec3 gC = texture2D( grassMap, vGround / 6.0 ).rgb * vec3( 0.95, 0.92, 0.6 );
+diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
+        );
+    };
+    earth.customProgramCacheKey = () => 'earth';
+    addStatic(sheet.mesh(earth, { name: 'ground' }));
     // The rim of a scan. Under the scan lies a floor of dark earth (a drone sees no ground under
     // a tree, so the scan has gaps there), and round it runs a low stone kerb from that floor
     // up to just above the city's ground.
@@ -462,7 +626,7 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       const half = r.width / 2;
       if (r.kind <= ROAD.service) node.road = Math.max(node.road, half);
       if (r.kind <= ROAD.tertiary) {
-        node.walk = Math.max(node.walk, half + 2.6);
+        node.walk = Math.max(node.walk, half + 5.2);
         node.main = true;
       }
       if (r.kind === ROAD.pedestrian) node.plaza = Math.max(node.plaza, half);
@@ -515,6 +679,10 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
     const p = w.pts;
     const seed = (Math.round(p[0] * 7) * 73856093) ^ (Math.round(p[1] * 7) * 19349663);
     let yard = 0;
+    // the gas pipe: along the top of most runs of wall, up and over each gate
+    const gas = rnd(seed, 1) < 0.72;
+    const pipeY = w.h + 0.55;
+    const pipe = [];
     for (let i = 0; i + 3 < p.length; i += 2) {
       const len = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
       if (len < 0.3) continue;
@@ -525,7 +693,10 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
         yard++;
         let size = 8 + rnd(seed, yard * 5) * 9;
         if (len - from - size < 5) size = len - from; // no sliver of a yard at the end
-        const col = YARD_WALL[Math.floor(rnd(seed, yard * 5 + 1) * YARD_WALL.length)];
+        const brick = rnd(seed, yard * 5 + 7) < 0.5;
+        const col = brick ? BRICK_TINT[Math.floor(rnd(seed, yard * 5 + 1) * BRICK_TINT.length)] : YARD_WALL[Math.floor(rnd(seed, yard * 5 + 1) * YARD_WALL.length)];
+        const wallBatch = brick ? B.yardBrick : B.yard;
+        const tile = brick ? 2 : 3;
         const h = w.h + (rnd(seed, yard * 5 + 2) - 0.3) * 0.7;
         const [x0, z0] = at(from);
         const [x1, z1] = at(from + size);
@@ -539,25 +710,55 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
           const tall = Math.max(2.2, Math.min(h + 0.25, 2.75));
           const [gx0, gz0] = at(g0);
           const [gx1, gz1] = at(g0 + wide);
-          slab(B.yard, x0, z0, gx0, gz0, 0, h, 0.26, col);
-          slab(B.yard, gx1, gz1, x1, z1, 0, h, 0.26, col);
+          slab(wallBatch, x0, z0, gx0, gz0, 0, h, 0.26, col, { tile });
+          slab(wallBatch, gx1, gz1, x1, z1, 0, h, 0.26, col, { tile });
           slab(B.gate, gx0, gz0, gx1, gz1, 0, tall, 0.1, GATE[Math.floor(rnd(seed, yard * 5 + 6) * GATE.length)], { uv: [0, 1, 0, 1] });
           const [cx0, cz0] = at(g0 - 0.3);
           const [cx1, cz1] = at(g0 + wide + 0.3);
           slab(B.roof, cx0, cz0, cx1, cz1, tall + 0.02, tall + 0.14, 0.9, CANOPY, { under: true });
+          if (gas) {
+            const over = tall + 0.75;
+            const [ax, az] = at(g0 - 0.55);
+            const [bx, bz] = at(g0 + wide + 0.55);
+            pipe.push([x0, pipeY, z0], [ax, pipeY, az], [ax, over, az], [bx, over, bz], [bx, pipeY, bz]);
+          }
         } else {
-          slab(B.yard, x0, z0, x1, z1, 0, h, 0.26, col);
+          slab(wallBatch, x0, z0, x1, z1, 0, h, 0.26, col, { tile });
+          if (gas) pipe.push([x0, pipeY, z0]);
         }
+        // a bracket from the wall's top up to the pipe
+        if (gas) beam(B.roof, [x0, h, z0], [x0, pipeY, z0], 0.025, GAS);
         from += size;
       }
+      if (gas) pipe.push([p[i + 2], pipeY, p[i + 3]]);
     }
+    for (let k = 1; k < pipe.length; k++) beam(B.roof, pipe[k - 1], pipe[k], 0.045, GAS);
   }
 
+  const lastEye = new Vector3(start.x, 0, start.z);
+  const lastFocus = new Vector3(start.x, 0, start.z);
+  const shadowMat = own(new MeshBasicMaterial());
+  let job = null; // the square being built, a step at a time
+
+  /** Build a square at once (the part of the city the ride starts in, and views set by hand). */
   function buildCell(cell) {
+    const job = cellJob(cell);
+    while (!job.next().done);
+  }
+
+  /**
+   * Build a square step by step: it yields often, so the frame loop can stop after a few
+   * milliseconds and go on in the next frame (a whole square took 50 to 120 ms: a visible hitch).
+   * At the end its meshes are shown three at a time: each is sent to the graphics card when it is
+   * first drawn.
+   */
+  function* cellJob(cell) {
+    cell.building = true;
+    let step = 0;
     const meshes = [];
     const L = {};
     for (const [name, def] of Object.entries(LAYERS)) L[name] = new Batch(!!def.colors);
-    const B = { house: new Batch(true), block: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), gate: new Batch(true) };
+    const B = { house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), gate: new Batch(true) };
 
     for (const a of cell.areas) {
       if (a.kind === AREA.water) polygon(L.water, a.ring, [], 0, 1);
@@ -572,12 +773,23 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       if (node.plaza) disc(L.plaza, node.x, node.z, node.plaza, 0, 3);
       if (node.foot && !node.road) disc(L.paving, node.x, node.z, node.foot, 0, 2.4, undefined, 8);
     }
+    yield;
     for (const r of cell.roads) {
+      if (++step % 25 === 0) yield;
       const half = r.width / 2;
       const p = r.pts;
       const n = p.length / 2;
       if (r.kind <= ROAD.service) {
-        if (r.kind <= ROAD.tertiary) ribbon(L.paving, p, half + 2.6, 0, 2.4);
+        if (r.kind <= ROAD.tertiary) {
+          // a main street of Samarkand: pavement, an aryk, a verge of grass with the trees, kerb
+          ribbon(L.paving, p, half + 5.2, 0, 2.4);
+          for (const side of [-1, 1]) {
+            ribbon(L.verge, p, 1.4, 0, 4, VERGE, { shift: side * (half + 1.7) });
+            ribbon(L.aryk, p, 0.22, 0, 1, undefined, { shift: side * (half + 3.38) });
+            ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.1) });
+            ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.66) });
+          }
+        }
         if (r.kind <= ROAD.residential) ribbon(L.kerb, p, half + 0.3, 0, 1);
         ribbon(r.kind <= ROAD.tertiary ? L.asphalt : L.lane, p, half, 0, 5, ASPHALT_TINT[r.kind]);
       } else {
@@ -609,6 +821,7 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
         if (half > 5.4) for (const s of [-1, 1]) dashes(L.paint, p, 0.07, 0, PAINT, { shift: (s * half) / 2, dash: 3, gap: 6, from, to });
       }
     }
+    yield;
     // zebra crossings, where the map has them
     for (const i of cell.crossings) {
       const x = data.crossings[i];
@@ -629,23 +842,30 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       }
     }
 
+    yield;
     for (const bd of cell.buildings) {
+      if (++step % 30 === 0) yield;
       const homely = bd.kind === BUILDING.house || bd.kind === BUILDING.shed;
-      const palette = WALL[WALL_KEYS[bd.kind]] ?? WALL.house;
+      // fired yellow brick for half the houses and many blocks; the rest plastered and painted
+      const brick = rnd(bd.seed, 9) < (bd.kind === BUILDING.house ? 0.55 : bd.kind === BUILDING.block ? 0.45 : bd.kind === BUILDING.civic ? 0.3 : 0);
+      const palette = brick ? BRICK_TINT : (WALL[WALL_KEYS[bd.kind]] ?? WALL.house);
       const col = palette[Math.floor(rnd(bd.seed, 1) * palette.length)];
       const four = bd.outer.length === 8 && !bd.holes.length;
       const hip = homely && four && bd.h < 8.5 && Math.abs(ringArea(bd.outer)) < 420 && rnd(bd.seed, 2) < 0.78;
       const rise = hip ? 0.9 + rnd(bd.seed, 3) * 0.7 : 0;
       const eaves = bd.h - rise;
-      const batch = homely ? B.house : B.block;
+      const batch = homely ? (brick ? B.houseBrick : B.house) : brick ? B.blockBrick : B.block;
       const opt = { bay: homely ? 3.6 : 3.3, storey: 3.1, col, seed: bd.seed };
       facadeWalls(batch, bd.outer, eaves, opt);
       for (const h of bd.holes) facadeWalls(batch, h, eaves, { ...opt, solidInside: false });
-      if (hip) hipRoof(B.hip, bd.outer, eaves, rise, ROOF_SLATE[Math.floor(rnd(bd.seed, 4) * ROOF_SLATE.length)]);
+      if (bd.kind === BUILDING.block && bd.h > 8) balconies(B.roof, bd.outer, eaves, 3.1, 3.3, bd.seed);
+      if (hip) hipRoof(B.hip, bd.outer, eaves, rise, ROOF_METAL[Math.floor(rnd(bd.seed, 4) * ROOF_METAL.length)]);
       else polygon(B.roof, bd.outer, bd.holes, bd.h, 1, ROOF_FLAT[Math.floor(rnd(bd.seed, 5) * ROOF_FLAT.length)]);
     }
     // garden and city walls
+    yield;
     for (const w of cell.walls) {
+      if (++step % 12 === 0) yield;
       if (w.kind === 3) {
         yardWall(B, w);
         continue;
@@ -668,14 +888,24 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
     for (const [name, def] of Object.entries(LAYERS)) {
       const m = L[name].mesh(def.mat, { order: def.order, name: `ground:${name}` });
       if (m) meshes.push(m);
+      yield;
     }
     for (const [name, mat] of Object.entries(SOLIDS)) {
-      const m = B[name].mesh(mat, { cast: true, name: `cell:${name}` });
+      const m = B[name].mesh(mat, { name: `cell:${name}` });
       if (m) meshes.push(m);
+      yield;
     }
+    for (const m of meshes) m.layers.set(VIEW_LAYER);
+    // The sun's shadow: the same solids as bare positions, cut into squares of 100 m and seen
+    // only by the shadow camera, which then draws the few squares round the car instead of the
+    // whole 400 m square.
+    meshes.push(...shadowCasters(cell, Object.values(B)));
+    yield;
 
-    // trees: three shapes, each at three levels of detail
-    const levels = [[], [], []];
+    // trees: three shapes, each at three levels of detail, plus the near ones' shadows. Each
+    // level holds the trees of the small squares that are at that distance; when a square
+    // changes level its trees are copied over (refill).
+    const forest = [];
     if (cell.trees.length) {
       // which shape each tree is: tall ones are plane trees and poplars, the rest round crowns
       const byShape = Array.from({ length: kit.count }, () => []);
@@ -684,36 +914,50 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
         const r = rnd(i, 7);
         byShape[size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
       }
-      byShape.forEach((list, shape) => {
-        if (!list.length) return;
-        const lods = kit.shapes[shape].map((g) => new InstancedMesh(g, kit.material, list.length));
+      for (let shape = 0; shape < byShape.length; shape++) {
+        const list = byShape[shape];
+        if (!list.length) continue;
+        const n = list.length;
+        const mats = new Float32Array(n * 16);
+        const cols = new Float32Array(n * 3);
+        const sub = new Uint8Array(n);
         list.forEach((i, k) => {
           const size = data.trees[i + 2];
           const height = shape === 2 ? 14 + rnd(i, 1) * 7 : [5.6, 8.6, 12][size] + rnd(i, 1) * [2.2, 3, 4.5][size];
           const girth = height * (0.9 + rnd(i, 2) * 0.26);
           quat.setFromAxisAngle(up, rnd(i, 3) * Math.PI * 2);
           mtx.compose(pos.set(data.trees[i], 0, data.trees[i + 1]), quat, scl.set(girth, height, girth));
+          mtx.toArray(mats, k * 16);
           // each tree its own green, close to white so the limewash stays white
           const v = 0.8 + rnd(i, 4) * 0.22;
-          tint.setRGB(v * (0.95 + rnd(i, 5) * 0.12), v, v * (0.9 + rnd(i, 6) * 0.12));
-          for (const m of lods) {
-            m.setMatrixAt(k, mtx);
-            m.setColorAt(k, tint);
-          }
+          cols[k * 3] = v * (0.95 + rnd(i, 5) * 0.12);
+          cols[k * 3 + 1] = v;
+          cols[k * 3 + 2] = v * (0.9 + rnd(i, 6) * 0.12);
+          sub[k] = subOf(cell, data.trees[i], data.trees[i + 1]);
         });
-        lods.forEach((m, level) => {
-          m.instanceMatrix.needsUpdate = true;
-          m.instanceColor.needsUpdate = true;
-          m.computeBoundingSphere();
+        const make = (g, layer, cast, receive) => {
+          const m = new InstancedMesh(g, kit.material, n);
+          m.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+          m.count = 0;
+          m.visible = false;
           m.matrixAutoUpdate = false;
-          m.receiveShadow = level < 2;
-          m.castShadow = level < 2;
-          m.visible = level === 2;
-          m.name = 'trees';
+          m.castShadow = cast;
+          m.receiveShadow = receive;
+          m.layers.set(layer);
+          m.name = cast ? 'trees:shadow' : 'trees';
           meshes.push(m);
-          levels[level].push(m);
+          return m;
+        };
+        forest.push({
+          n,
+          mats,
+          cols,
+          sub,
+          lods: kit.shapes[shape].map((g, level) => make(g, VIEW_LAYER, false, level < 2)),
+          shadow: make(kit.shapes[shape][1], SHADOW_LAYER, true, false),
         });
-      });
+        yield;
+      }
     }
     if (cell.lamps.length) {
       const lamps = new InstancedMesh(lampGeo, lampMat, cell.lamps.length);
@@ -726,15 +970,157 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       lamps.computeBoundingSphere();
       lamps.matrixAutoUpdate = false;
       lamps.castShadow = true;
+      lamps.layers.set(VIEW_LAYER);
+      lamps.layers.enable(SHADOW_LAYER); // few and thin: the whole square's lamps cast
       lamps.name = 'lamps';
       meshes.push(lamps);
     }
-    for (const m of meshes) {
-      m.updateMatrix();
-      group.add(m);
-    }
-    cell.built = { meshes, levels, level: 2 };
+    for (const m of meshes) m.updateMatrix();
+    const built = { meshes, forest, levels: new Uint8Array(SUBS * SUBS).fill(255), shade: new Uint8Array(SUBS * SUBS) };
+    cell.built = built;
+    cell.building = false;
+    if (classify(cell)) refill(built);
     stats.built++;
+    for (let i = 0; i < meshes.length; i++) {
+      if (cell.built !== built) return; // let go of again before it was all shown
+      group.add(meshes[i]);
+      if (i % 3 === 2) yield 'shown';
+    }
+  }
+
+  /** Which small square of a square a point is in (0 .. SUBS * SUBS - 1). */
+  function subOf(cell, x, z) {
+    const ix = Math.min(SUBS - 1, Math.max(0, Math.floor((x - cell.cx + CELL / 2) / SUB)));
+    const iz = Math.min(SUBS - 1, Math.max(0, Math.floor((z - cell.cz + CELL / 2) / SUB)));
+    return ix + iz * SUBS;
+  }
+
+  /**
+   * Shadow casters of a square: every triangle of its solids, sorted into its small squares.
+   * One array of positions and one of indices for the whole square; each small square is a
+   * mesh drawing its own run of the indices, with its own bounds for the shadow camera's culling.
+   */
+  function shadowCasters(cell, batches) {
+    let verts = 0;
+    for (const b of batches) verts += b.vertexCount;
+    if (!verts) return [];
+    const position = new Float32Array(verts * 3);
+    const lists = Array.from({ length: SUBS * SUBS }, () => []);
+    const bounds = Array.from({ length: SUBS * SUBS }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+    let base = 0;
+    for (const b of batches) {
+      const p = b.p;
+      position.set(p, base * 3);
+      const idx = b.i;
+      for (let t = 0; t < idx.length; t += 3) {
+        const a = idx[t];
+        const c = idx[t + 1];
+        const d = idx[t + 2];
+        const s = subOf(cell, (p[a * 3] + p[c * 3] + p[d * 3]) / 3, (p[a * 3 + 2] + p[c * 3 + 2] + p[d * 3 + 2]) / 3);
+        lists[s].push(a + base, c + base, d + base);
+        const bb = bounds[s];
+        for (const v of [a, c, d]) {
+          for (let k = 0; k < 3; k++) {
+            const q = p[v * 3 + k];
+            if (q < bb[k]) bb[k] = q;
+            if (q > bb[k + 3]) bb[k + 3] = q;
+          }
+        }
+      }
+      base += b.vertexCount;
+    }
+    const total = lists.reduce((sum, l) => sum + l.length, 0);
+    const index = new BufferAttribute(verts > 65535 ? new Uint32Array(total) : new Uint16Array(total), 1);
+    const positions = new BufferAttribute(position, 3);
+    const out = [];
+    let at = 0;
+    lists.forEach((l, s) => {
+      if (!l.length) return;
+      index.array.set(l, at);
+      const g = new BufferGeometry();
+      g.setAttribute('position', positions);
+      g.setIndex(index);
+      g.setDrawRange(at, l.length);
+      const bb = bounds[s];
+      g.boundingSphere = new Sphere(new Vector3((bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2), Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) / 2 + 0.01);
+      const m = new Mesh(g, shadowMat);
+      m.castShadow = true;
+      m.receiveShadow = false;
+      m.layers.set(SHADOW_LAYER);
+      m.matrixAutoUpdate = false;
+      m.name = 'shadow';
+      out.push(m);
+      at += l.length;
+    });
+    return out;
+  }
+
+  /**
+   * The level of detail of each small square (from the eye) and whether it is inside the sun's
+   * shadow (from the point the picture is about). True when anything changed.
+   */
+  function classify(cell) {
+    const built = cell.built;
+    if (!built.forest.length) return false;
+    let changed = false;
+    const x0 = cell.cx - CELL / 2;
+    const z0 = cell.cz - CELL / 2;
+    for (let s = 0; s < SUBS * SUBS; s++) {
+      const sx = x0 + ((s % SUBS) + 0.5) * SUB;
+      const sz = z0 + (Math.floor(s / SUBS) + 0.5) * SUB;
+      const d = Math.hypot(Math.max(Math.abs(lastEye.x - sx) - SUB / 2, 0), Math.max(Math.abs(lastEye.z - sz) - SUB / 2, 0));
+      const was = built.levels[s];
+      // a little further to leave a level than to enter it: no flicker on the line between
+      const level = d < (was === 0 ? NEAR + 15 : NEAR) ? 0 : d < (was <= 1 ? MID + 25 : MID) ? 1 : 2;
+      const f = Math.hypot(Math.max(Math.abs(lastFocus.x - sx) - SUB / 2, 0), Math.max(Math.abs(lastFocus.z - sz) - SUB / 2, 0));
+      const shade = f < SHADOW_R ? 1 : 0;
+      if (level !== was || shade !== built.shade[s]) {
+        built.levels[s] = level;
+        built.shade[s] = shade;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /** Copy each tree into the level its small square is at, and into the shadow when near. */
+  function refill(built) {
+    for (const f of built.forest) {
+      const counts = [0, 0, 0];
+      let shade = 0;
+      const dst = f.lods.map((m) => m.instanceMatrix.array);
+      const dcol = f.lods.map((m) => m.instanceColor.array);
+      const sdst = f.shadow.instanceMatrix.array;
+      for (let k = 0; k < f.n; k++) {
+        const s = f.sub[k];
+        const level = built.levels[s];
+        const to = counts[level]++;
+        const m = dst[level];
+        for (let j = 0; j < 16; j++) m[to * 16 + j] = f.mats[k * 16 + j];
+        const c = dcol[level];
+        c[to * 3] = f.cols[k * 3];
+        c[to * 3 + 1] = f.cols[k * 3 + 1];
+        c[to * 3 + 2] = f.cols[k * 3 + 2];
+        if (built.shade[s]) {
+          for (let j = 0; j < 16; j++) sdst[shade * 16 + j] = f.mats[k * 16 + j];
+          shade++;
+        }
+      }
+      f.lods.forEach((m, level) => {
+        m.count = counts[level];
+        m.visible = counts[level] > 0;
+        if (!m.visible) return;
+        m.instanceMatrix.needsUpdate = true;
+        m.instanceColor.needsUpdate = true;
+        m.computeBoundingSphere();
+      });
+      f.shadow.count = shade;
+      f.shadow.visible = shade > 0;
+      if (shade) {
+        f.shadow.instanceMatrix.needsUpdate = true;
+        f.shadow.computeBoundingSphere();
+      }
+    }
   }
 
   function dropCell(cell) {
@@ -759,14 +1145,17 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
   const sky = await skyJob;
   const sun = new DirectionalLight('#fff1dc', 8.5);
   sun.castShadow = true;
-  const mapSize = high ? 4096 : 2048;
-  const shadowReach = 105; // metres from the middle of the shadowed square to its edge
+  const mapSize = high && !weak ? 4096 : 2048;
+  const shadowReach = weak || !high ? 95 : 150; // metres from the middle of the shadowed square to its edge
   sun.shadow.mapSize.set(mapSize, mapSize);
   Object.assign(sun.shadow.camera, { left: -shadowReach, right: shadowReach, top: shadowReach, bottom: -shadowReach, near: 60, far: 640 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.07;
   sun.shadow.radius = 2.4;
+  // the shadow camera draws the near squares' casters and the car, not the picture's meshes
+  sun.shadow.camera.layers.set(SHADOW_LAYER);
+  sun.shadow.camera.layers.enable(0);
   group.add(sun, sun.target);
   // What the sunlit ground throws back up, and the open sky's own light: a wall in shadow
   // stands in both, and the photographed sky alone (its lower half is not this city) left
@@ -805,30 +1194,47 @@ export async function buildCity({ renderer, data, quality, onProgress, regions =
       sun.position.copy(snapped).addScaledVector(SUN_DIR, 330);
       sun.target.updateMatrixWorld();
       sun.updateMatrixWorld();
+      lastEye.copy(eye);
+      lastFocus.copy(focus);
       const want = [];
       for (const cell of cells.values()) {
         const d = reach(cell, eye.x, eye.z);
         if (!cell.built) {
-          if (d < BUILD) want.push([d, cell]);
+          if (d < BUILD && !cell.building) want.push([d, cell]);
           continue;
         }
         if (d > DROP) {
           dropCell(cell);
           continue;
         }
-        const built = cell.built;
-        const level = d < (built.level === 0 ? 120 : 100) ? 0 : d < (built.level <= 1 ? 560 : 520) ? 1 : 2;
-        if (level === built.level) continue;
-        built.level = level;
-        for (let i = 0; i < 3; i++) for (const m of built.levels[i]) m.visible = i === level;
+        if (classify(cell)) refill(cell.built);
       }
-      if (want.length) {
+      if (budget > 1) {
+        // a view set by hand: everything in reach, now
+        if (job) while (!job.next().done);
+        job = null;
+        for (const [, cell] of want) buildCell(cell);
+        return 0;
+      }
+      if (!job && want.length) {
         want.sort((p, q) => p[0] - q[0]);
-        for (let i = 0; i < Math.min(budget, want.length); i++) buildCell(want[i][1]);
+        job = cellJob(want[0][1]);
       }
-      return want.length; // squares still waiting
+      if (job) {
+        const until = performance.now() + SLICE_MS;
+        for (;;) {
+          const r = job.next();
+          if (r.done) {
+            job = null;
+            break;
+          }
+          if (r.value === 'shown' || performance.now() > until) break;
+        }
+      }
+      return want.length + (job ? 1 : 0); // squares still waiting
     },
     dispose() {
+      job = null;
       for (const cell of cells.values()) if (cell.built) dropCell(cell);
       group.removeFromParent();
       for (const d of disposables) d.dispose?.();

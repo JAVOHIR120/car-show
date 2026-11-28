@@ -109,8 +109,9 @@ function bricks(ctx, w, h, rows, perRow, colors = TAN, mortar = '#a58c69') {
  * @param {number} anisotropy
  * @param {CanvasImageSource|null} plaster a photograph of plaster, the ground of every facade
  * @param {number} size the facade sheets, pixels across (four bays)
+ * @param {CanvasImageSource|null} brick a photograph of brick, for the brick-faced sheets
  */
-export function makeTextures(anisotropy = 8, plaster = null, size = 1024) {
+export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick = null) {
   _seed = 20261128;
   const opt = { anisotropy };
   const T = {};
@@ -119,7 +120,7 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024) {
   // The bottom row is the ground floor (a plinth, a door in one bay); the three rows above it
   // are upper storeys, no two windows quite alike. A second picture marks the glass (green:
   // roughness, blue: metalness), so the windows mirror the sky instead of being painted dark.
-  const facade = (kind) => {
+  const facade = (kind, brickImg = null) => {
     const house = kind === 'house';
     const c = size / 4; // one bay by one storey, in pixels
     const k = c / 256; // the drawing below is laid out for a bay of 256 pixels
@@ -127,13 +128,19 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024) {
     const [rc, rx] = canvas(size, size);
     x.fillStyle = house ? '#eeeae2' : '#e9e5dd';
     x.fillRect(0, 0, size, size);
-    if (plaster) {
+    if (brickImg) {
+      // fired yellow brick, laid true to scale (a tile of the photograph is 2 m across), as
+      // Samarkand builds its houses and many of its blocks of flats
+      const bw = (2 / (house ? 3.6 : 3.3)) * c;
+      const bh = (2 / 3.1) * c;
+      for (let yy = 0; yy < size; yy += bh) for (let xx = 0; xx < size; xx += bw) x.drawImage(brickImg, xx, yy, bw + 0.5, bh + 0.5);
+    } else if (plaster) {
       // a photograph of real plaster, lifted towards white so each building can take its own colour
       x.drawImage(plaster, 0, 0, size, size);
       x.fillStyle = 'rgba(255,255,255,0.64)';
       x.fillRect(0, 0, size, size);
     }
-    blotches(x, size, size, 30, ['#d8d2c6', '#f7f4ee'], [30 * k, 110 * k], 0.16);
+    blotches(x, size, size, brickImg ? 14 : 30, ['#d8d2c6', '#f7f4ee'], [30 * k, 110 * k], 0.16);
     grain(x, size, size, Math.round(6400 * k * k * 4), ['#cfc8ba', '#ffffff', '#bdb5a6'], [1, 2], [0.04, 0.14]);
     rx.fillStyle = 'rgb(0,236,0)';
     rx.fillRect(0, 0, size, size);
@@ -258,6 +265,10 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024) {
   };
   T.house = facade('house');
   T.block = facade('block');
+  if (brick) {
+    T.houseBrick = facade('house', brick);
+    T.blockBrick = facade('block', brick);
+  }
 
   // --- plaster for the courtyard walls: the photograph, lifted to take each yard's colour,
   // with the dust that rain splashes up along the foot (3 m per tile, the foot at the bottom)

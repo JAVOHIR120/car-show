@@ -1,10 +1,10 @@
 // The ride: the car leaves the show floor and drives through Samarkand. This file switches the
 // stage between the two worlds and runs the drive: the driver's inputs, an automatic gearbox on
 // top of the show floor's drivetrain, the car on the street, the camera behind it, the map.
-import { MathUtils, Vector3 } from 'three';
+import { MathUtils, Scene, Vector3, WebGLRenderTarget } from 'three';
 import { assetUrl } from '../assetUrl.js';
 import { loadCity } from './cityData.js';
-import { buildCity } from './city.js';
+import { buildCity, VIEW_LAYER } from './city.js';
 import { SCANS, loadScan, regionOf } from './scans.js';
 import { Vehicle } from './vehicle.js';
 import { Minimap } from './minimap.js';
@@ -38,6 +38,7 @@ export class Ride {
     this.where = { street: '', sight: '' };
     this._yaw = 0;
     this._orbit = 0;
+    this._pull = 1; // how far out the chase camera may stand (1: all the way; less: a wall is in the way)
     this._orbitHold = 0;
     this._revHold = 0;
     this._shiftWait = 0;
@@ -47,6 +48,12 @@ export class Ride {
     this._focus = new Vector3();
     this._saved = null;
     this._drag = null;
+    // frame-time watch: the picture's pixel density follows what the graphics can carry
+    this._gov = { sum: 0, n: 0, last: 0, top: Infinity };
+    // monuments that came down behind the scenes, sent to the graphics card a piece per frame
+    this._warmQueue = [];
+    this._warmScene = new Scene();
+    this._warmTarget = null;
     this._onDown = (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       this._drag = { id: e.pointerId, x: e.clientX };
@@ -82,25 +89,24 @@ export class Ride {
       renderer: this.stage.renderer,
       data: this.data,
       quality: this.stage.quality,
+      weak: this.stage.gpuWeak,
       regions,
       start: this.data.spawn,
       onProgress: (f) => onProgress?.(0.12 + 0.68 * f),
     });
     const loaded = await first;
-    city.group.add(loaded.root);
+    this.city = city;
+    // the first one while the loading screen is still up: all of it now
+    this._warmQueue.push({ loaded, i: 0, meshes: null });
+    while (this._warmQueue.length) this._warmStep();
     this.scans = [loaded];
     for (const scan of SCANS.slice(1)) {
       bring(scan)
-        .then((later) => {
-          city.group.add(later.root);
-          this.scans.push(later);
-          this.stage.invalidate();
-        })
+        .then((later) => this._warmQueue.push({ loaded: later, i: 0, meshes: null }))
         .catch((err) => console.warn('[ride] a monument did not load:', scan.id, err));
     }
     this.regions = regions;
     this.vehicle = new Vehicle(city.index);
-    this.city = city;
     onProgress?.(1);
   }
 
@@ -124,6 +130,7 @@ export class Ride {
       carPosition: stage.car.root.position.clone(),
       carHeading: stage.car.root.rotation.y,
       contact: env.contact.material.uniforms.uStrength.value,
+      blur: stage.blurCopies,
     };
     for (const o of [env.floor, env.reflection, env.ring, env.key]) if (o) o.visible = false;
     env.contact.material.uniforms.uStrength.value = 0.5; // the sun draws the real shadow here
@@ -139,6 +146,16 @@ export class Ride {
     camera.near = 0.3;
     camera.far = 3200;
     camera.clearViewOffset();
+    camera.layers.enable(VIEW_LAYER);
+    // Built-in graphics: the screen's pixel density at most 1, and no wheel blur copies (each
+    // is the wheel drawn again). The frame-time watch then lowers the density further if needed.
+    this._gov.top = stage.gpuWeak ? 1 : Infinity;
+    this._gov.sum = this._gov.n = this._gov.last = 0;
+    stage.setPixelCap(this._gov.top);
+    if (stage.gpuWeak && stage.blurCopies > 1) {
+      stage.blurCopies = 1;
+      stage.car.setBlurCopies(1);
+    }
     this.active = true;
     stage.ride = this;
     if (mapCanvas && (!this.minimap || this.minimap.canvas !== mapCanvas)) this.minimap = new Minimap(mapCanvas, this.data, this.regions);
@@ -153,7 +170,8 @@ export class Ride {
     window.addEventListener('pointerup', this._onUp);
     window.addEventListener('pointercancel', this._onUp);
     this._camera(0, true);
-    this._light(999);
+    // the squares near the start stand already; the rest comes in a little each frame
+    this._light(1);
     this._where(true);
     stage.invalidate();
   }
@@ -190,6 +208,12 @@ export class Ride {
     camera.fov = s.fov;
     camera.near = s.near;
     camera.far = s.far;
+    camera.layers.disable(VIEW_LAYER);
+    stage.setPixelCap(Infinity);
+    if (stage.blurCopies !== s.blur) {
+      stage.blurCopies = s.blur;
+      stage.car.setBlurCopies(s.blur);
+    }
     for (const o of [env.floor, env.reflection, env.ring, env.key]) if (o) o.visible = true;
     env.contact.material.uniforms.uStrength.value = s.contact;
     env.contact.position.x = 0;
@@ -311,6 +335,8 @@ export class Ride {
 
   /** Called by the stage after the car has moved. */
   afterCar(dt) {
+    this._govern();
+    this._warmStep();
     this._applyPose();
     this._camera(dt, false);
     this._light();
@@ -324,6 +350,67 @@ export class Ride {
       this._mapClock = 1 / 30;
       this.minimap.draw(this.vehicle.x, this.vehicle.z, this.vehicle.heading);
     }
+  }
+
+  /**
+   * Every two seconds: when frames came slower than 30 a second, draw 15 % fewer pixels across
+   * (down to 0.7 of the screen's density); when faster than 58, give some back.
+   */
+  _govern() {
+    const g = this._gov;
+    const now = performance.now();
+    const gap = g.last ? now - g.last : 0;
+    g.last = now;
+    if (gap <= 0 || gap > 150) return; // a hidden tab or a one-off stall, not the graphics
+    g.sum += gap;
+    g.n++;
+    if (g.sum < 2000) return;
+    const mean = g.sum / g.n;
+    g.sum = g.n = 0;
+    const stage = this.stage;
+    const top = Math.min(window.devicePixelRatio || 1, 2, g.top);
+    let cap = Math.min(stage.pixelCap, top);
+    if (mean > 33 && cap > 0.7) cap = Math.max(0.7, cap * 0.85);
+    else if (mean < 17.2 && cap < top) cap = Math.min(top, cap / 0.85);
+    else return;
+    stage.setPixelCap(Math.round(cap * 1000) / 1000);
+  }
+
+  /**
+   * One piece of a monument that has just come down: its texture and its geometry are sent to
+   * the graphics card now, by drawing the piece alone into a 1 x 1 picture. A scan is 10 to 30
+   * pieces with 2048 x 2048 photographs; all at once, the first frame it came into view took
+   * 200 to 300 ms. When every piece is there, the monument joins the city.
+   */
+  _warmStep() {
+    const w = this._warmQueue[0];
+    if (!w) return;
+    const root = w.loaded.root;
+    if (!w.meshes) {
+      w.meshes = [];
+      root.traverse((o) => o.isMesh && w.meshes.push(o));
+      this._warmScene.add(root);
+    }
+    const m = w.meshes[w.i++];
+    if (m) {
+      const renderer = this.stage.renderer;
+      for (const o of w.meshes) o.visible = o === m;
+      const culled = m.frustumCulled;
+      m.frustumCulled = false;
+      if (m.material.map) renderer.initTexture(m.material.map);
+      this._warmTarget ??= new WebGLRenderTarget(1, 1);
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(this._warmTarget);
+      renderer.render(this._warmScene, this.stage.camera);
+      renderer.setRenderTarget(before);
+      m.frustumCulled = culled;
+      for (const o of w.meshes) o.visible = true;
+    }
+    if (w.i < w.meshes.length) return;
+    this._warmQueue.shift();
+    this.city.group.add(root);
+    if (!this.scans.includes(w.loaded)) this.scans.push(w.loaded);
+    this.stage.invalidate();
   }
 
   _camera(dt, snap) {
@@ -355,10 +442,13 @@ export class Ride {
       let ex = vehicle.x - Math.sin(yaw) * back;
       let ez = vehicle.z - Math.cos(yaw) * back;
       let ey = car.size.y + view.up;
-      // never behind a wall: pull the camera in to the first one between it and the car
+      // never behind a wall: pull the camera in to the first one between it and the car, at
+      // once when a wall comes in between, gently back out when it has gone (no jumping)
       const clear = this.city.index.sight(vehicle.x, vehicle.z, ex, ez);
-      if (clear < 1) {
-        const k = Math.max(0.22, clear - 0.07);
+      const want = clear < 1 ? Math.max(0.22, clear - 0.07) : 1;
+      this._pull = snap || want < this._pull ? want : MathUtils.damp(this._pull, want, 2.5, dt);
+      const k = this._pull;
+      if (k < 1) {
         ex = vehicle.x + (ex - vehicle.x) * k;
         ez = vehicle.z + (ez - vehicle.z) * k;
         ey += (1 - k) * 1.4;

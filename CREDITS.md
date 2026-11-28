@@ -81,9 +81,12 @@ paid product). To use the site commercially, remove `registan.glb`, `bibixonim.g
 - Real, from the map: every street and its name, every building outline (91,878), the heights
   the mappers gave, parks, water, the mapped walls and crossings.
 - **Not** from the map, placed by rule in `build-city.mjs`: the trees (145,409; the map has 211),
-  the street lamps, the courtyard walls and gates of the mahallas (1,091 km), the heights of
-  buildings without a mapped height. The facades, windows, doors and roofs of ordinary buildings
-  are drawn (`src/ride/textures.js`), not photographed. The ground is flat.
+  the street lamps, the courtyard walls and gates of the mahallas (1,072 km), the heights of
+  buildings without a mapped height. Placed by rule in `src/ride/city.js`: brick or plaster for
+  each building, the colour of each metal roof, the balconies of the blocks of flats, the yellow
+  gas pipes on the yard walls, the grass verges and aryks of the main streets. The facades,
+  windows and doors of ordinary buildings are drawn (`src/ride/textures.js`) over photographed
+  brick and plaster, not photographed themselves. The ground is flat.
 
 ### Monuments: real photogrammetry scans
 
@@ -104,7 +107,8 @@ cropped to the block each one stands in, shown without added light.
 
 - Sky and daylight: "Kloofendal 48d Partly Cloudy (Pure Sky)" HDRI.
 - Ground surfaces: "Asphalt 04", "Asphalt 02", "Concrete Pavers 02", "Rectangular Paving",
-  "Gravelly Sand", "Leafy Grass". Walls: "Beige Wall 002". Roofs: "Asbestos Sheet".
+  "Gravelly Sand", "Leafy Grass". Walls: "Beige Wall 002", "Yellow Brick". Roofs: "Box Profile
+  Metal Sheet" (made grey, so each roof takes its own paint).
 - Tree leaves: the leaf photographs of "Tree Small 02".
 
 All from https://polyhaven.com, CC0; resized and recompressed to WebP.

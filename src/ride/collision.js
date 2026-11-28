@@ -145,6 +145,124 @@ export class CityIndex {
     return hit;
   }
 
+  /**
+   * Push the car's footprint (a box: centre, forward direction, half length, half width) out of
+   * everything solid. Walls and outlines are tested with separating axes against the box, so its
+   * corners stay out of them too (three circles along the body left the corners 0.4 m inside a
+   * wall); trunks and posts as circles against the box.
+   * @param {{x:number, z:number}} c the centre, moved in place
+   * @returns {{nx:number, nz:number, depth:number}|null} the deepest contact, normal pointing away from the obstacle
+   */
+  resolveBox(c, fx, fz, hl, hw) {
+    let hit = null;
+    const wx = -fz; // the box's sideways direction
+    const wz = fx;
+    const reach = Math.hypot(hl, hw);
+    for (let pass = 0; pass < 4; pass++) {
+      let best = null;
+      const b = this.bounds;
+      const x0 = Math.floor((c.x - reach - b.minX) / CELL);
+      const x1 = Math.floor((c.x + reach - b.minX) / CELL);
+      const z0 = Math.floor((c.z - reach - b.minZ) / CELL);
+      const z1 = Math.floor((c.z + reach - b.minZ) / CELL);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iz = z0; iz <= z1; iz++) {
+          const k = ix + iz * 4096;
+          for (const segs of [this._segCells.get(k), this._fenceCells.get(k)]) {
+            if (!segs) continue;
+            for (const id of segs) {
+              const s = this.segs;
+              const ax = s[id * 4];
+              const az = s[id * 4 + 1];
+              const bx = s[id * 4 + 2];
+              const bz = s[id * 4 + 3];
+              const dx = bx - ax;
+              const dz = bz - az;
+              const len = Math.hypot(dx, dz);
+              if (len < 1e-6) continue;
+              // quick reject: the segment's nearest point further than the box's reach
+              const t = Math.max(0, Math.min(1, ((c.x - ax) * dx + (c.z - az) * dz) / (len * len)));
+              if (Math.hypot(c.x - ax - dx * t, c.z - az - dz * t) > reach) continue;
+              // separating axes: the box's two and the segment's normal
+              let depth = Infinity;
+              let nx = 0;
+              let nz = 0;
+              for (const [ux, uz] of [[fx, fz], [wx, wz], [-dz / len, dx / len]]) {
+                const cb = c.x * ux + c.z * uz;
+                const rb = hl * Math.abs(fx * ux + fz * uz) + hw * Math.abs(wx * ux + wz * uz);
+                const pa = ax * ux + az * uz;
+                const pb = bx * ux + bz * uz;
+                const lo = Math.min(pa, pb);
+                const hi = Math.max(pa, pb);
+                if (cb + rb <= lo || cb - rb >= hi) {
+                  depth = 0;
+                  break;
+                }
+                // out on the side the box's centre is on
+                const up = hi - (cb - rb);
+                const down = cb + rb - lo;
+                const centre = (lo + hi) / 2;
+                const d = cb >= centre ? up : down;
+                if (d < depth) {
+                  depth = d;
+                  nx = cb >= centre ? ux : -ux;
+                  nz = cb >= centre ? uz : -uz;
+                }
+              }
+              if (depth > 1e-5 && (!best || depth > best.depth)) best = { nx, nz, depth };
+            }
+          }
+          const circles = this._circleCells.get(k);
+          if (!circles) continue;
+          for (const id of circles) {
+            const q = this.circles;
+            const px = q[id * 3] - c.x;
+            const pz = q[id * 3 + 1] - c.z;
+            const r = q[id * 3 + 2];
+            // the circle's centre in the box's own axes, and the nearest point of the box
+            const lu = px * fx + pz * fz;
+            const lw = px * wx + pz * wz;
+            const cu = Math.max(-hl, Math.min(hl, lu));
+            const cw = Math.max(-hw, Math.min(hw, lw));
+            const ex = lu - cu;
+            const ew = lw - cw;
+            const d = Math.hypot(ex, ew);
+            let depth;
+            let nu;
+            let nw;
+            if (d > 1e-6) {
+              if (d >= r) continue;
+              depth = r - d;
+              nu = -ex / d;
+              nw = -ew / d;
+            } else {
+              // the centre inside the box: out along the shorter way
+              const ou = hl - Math.abs(lu);
+              const ow = hw - Math.abs(lw);
+              if (ou < ow) {
+                depth = ou + r;
+                nu = -Math.sign(lu || 1);
+                nw = 0;
+              } else {
+                depth = ow + r;
+                nu = 0;
+                nw = -Math.sign(lw || 1);
+              }
+            }
+            const nx = nu * fx + nw * wx;
+            const nz = nu * fz + nw * wz;
+            if (!best || depth > best.depth) best = { nx, nz, depth };
+          }
+        }
+      }
+      if (!best) break;
+      c.x += best.nx * best.depth;
+      c.z += best.nz * best.depth;
+      if (!hit || best.depth > hit.depth) hit = best;
+    }
+    return hit;
+  }
+
   /** First thing a straight line from a to b meets: the fraction of the way, or 1 when clear. */
   sight(ax, az, bx, bz) {
     let best = 1;

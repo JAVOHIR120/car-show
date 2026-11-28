@@ -76,9 +76,24 @@ node tools/city/build-city.mjs
 ```
 
 The city is 15.4 × 13.3 km with 91,878 buildings; only the squares (400 m) within 1.3 km of the
-eye are built (0.76 km at low quality), one per frame, and dropped again behind the car.
-Measured on an RTX 3050 laptop at desktop size while driving through the old town: median
-frame 5 ms, worst 18 ms (a square being built).
+eye are built (1 km on built-in graphics, 0.76 km at low quality) and dropped again behind the car.
+What keeps it smooth:
+
+- A square is built a few milliseconds per frame (a generator that yields), and its meshes are
+  shown three at a time, so no frame carries a whole square (that was 50 to 120 ms).
+- The sun's shadow draws only what is near: every square's solids are also cut into 100 m pieces
+  that only the shadow camera sees (layer 2); the picture sees layer 1.
+- Trees choose their detail per 100 m piece, not per 400 m square; the far levels reuse the near
+  level's cards, so a tree keeps its shape when it changes level.
+- A monument scan is sent to the graphics card one piece per frame before it joins the city.
+- Built-in graphics (Intel, AMD APU, phones) get a lighter ride: pixel density at most 1, a 2048
+  shadow map, no wheel blur copies; a frame-time watch lowers the pixel density further when
+  frames run slower than 30 a second.
+
+Measured on 2026-11-28 on this laptop: Chrome on the Intel UHD went from 55 ms a frame to
+about 25 ms; on the RTX 3050, median frame 7 ms while driving, no frame over 35 ms on built
+streets. (Chrome on a laptop with two graphics chips runs on the weak one unless told otherwise:
+Windows' per-app setting is not enough, Chrome's `force-high-performance-gpu` flag is.)
 
 In the dev console (`npm run dev`), `__show.rideShot(name, eye, look, fov)` saves a street view
 to `_snaps/`, and `__show.fitScan` / `fitShape` / `scanRegion` are the tools that fitted the
