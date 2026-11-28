@@ -1,0 +1,13 @@
+{
+  "credit": "Tyres: “Skids & Screeches Tarmac”, Pole Position Production · Sonniss #GameAudioGDC",
+  "squeal": {
+    "file": "skid_squeal.mp3",
+    "loopStart": 0.08,
+    "loopEnd": 3.58
+  },
+  "scrub": {
+    "file": "skid_scrub.mp3",
+    "loopStart": 0.08,
+    "loopEnd": 6.08
+  }
+}

@@ -29,6 +29,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.6 4.6v3.8h3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-8 7 8 7z" fill="currentColor"/></svg>',
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7z" fill="currentColor"/></svg>',
+  drift:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19.5c4.2-.4 7-2.6 8.4-6.6S16 6.1 20.5 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3.8 15.2c2.9-.4 4.8-1.9 5.8-4.6s2.8-4.5 6-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="2.2 2.6"/></svg>',
   power:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 6.6a7.2 7.2 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
@@ -56,7 +58,8 @@ export class Hud {
   /**
    * @param {HTMLElement} root
    * @param {object} handlers onStartStop, onThrottle, onBrake, onShift, onHorn, onView, onPaint, onMute, onCar,
-   *        and for the street ride: onRide, onSteer (-1 right .. 1 left), onCamera, onReset
+   *        and for the street ride: onRide, onSteer (-1 right .. 1 left), onCamera, onReset,
+   *        onHandbrake (0 | 1), onDrift
    */
   constructor(root, handlers) {
     this.root = root;
@@ -78,6 +81,7 @@ export class Hud {
         <div class="brand"><span class="brand__mark">CAR SHOW</span><span class="brand__sub">3D ko‘rgazma</span></div>
         <div class="top__actions">
           <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Samarqand ko‘chalarida sayr">${ICONS.wheel}<span id="ride-label">Sayr</span></button>
+          <button class="icon-btn ride-tool drift-btn" id="btn-drift" type="button" aria-pressed="false" aria-label="Drift rejimi (F)" title="Drift rejimi (F)">${ICONS.drift}</button>
           <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Kamerani almashtirish (C)">${ICONS.camera}</button>
           <button class="icon-btn ride-tool" id="btn-reset" type="button" aria-label="Yo‘lga qaytarish (R)">${ICONS.reset}</button>
           <button class="icon-btn" id="btn-info" type="button" aria-expanded="false" aria-controls="credits" aria-label="Manbalar va litsenziyalar">${ICONS.info}</button>
@@ -142,6 +146,7 @@ export class Hud {
             <button class="shift" id="btn-up" type="button" aria-label="Uzatmani ko‘tarish">+</button>
           </div>
           <div class="pedals">
+            <button class="pedal pedal--hand" id="btn-hand" type="button" aria-label="Qo‘l tormozi (Space)">Qo‘l<br>tormozi</button>
             <button class="pedal pedal--brake" id="btn-brake" type="button">Tormoz</button>
             <button class="pedal pedal--gas" id="btn-gas" type="button">Gaz</button>
           </div>
@@ -151,6 +156,8 @@ export class Hud {
           <span><kbd>W</kbd> gaz</span>
           <span><kbd>S</kbd> tormoz · to‘xtagach orqaga</span>
           <span><kbd>A</kbd><kbd>D</kbd> rul</span>
+          <span><kbd>Space</kbd> qo‘l tormozi</span>
+          <span><kbd>F</kbd> drift</span>
           <span><kbd>C</kbd> kamera</span>
           <span><kbd>R</kbd> yo‘lga qaytish</span>
           <span><kbd>H</kbd> signal</span>
@@ -160,7 +167,7 @@ export class Hud {
         <div class="keys keys--show" aria-hidden="true">
           <span><kbd>E</kbd> dvigatel</span>
           <span><kbd>↑</kbd> gaz</span>
-          <span><kbd>↓</kbd> tormoz</span>
+          <span><kbd>↓</kbd> / <kbd>Space</kbd> tormoz</span>
           <span><kbd>←</kbd><kbd>→</kbd> uzatma</span>
           <span><kbd>H</kbd> signal</span>
           <span><kbd>1</kbd>–<kbd>7</kbd> kamera</span>
@@ -205,6 +212,8 @@ export class Hud {
       ride: $('btn-ride'),
       rideLabel: $('ride-label'),
       cam: $('btn-cam'),
+      drift: $('btn-drift'),
+      hand: $('btn-hand'),
       reset: $('btn-reset'),
       steerLeft: $('btn-left'),
       steerRight: $('btn-right'),
@@ -232,6 +241,8 @@ export class Hud {
     this._hold(d.horn, (on) => this.h.onHorn(on));
     d.ride.addEventListener('click', () => this.h.onRide?.());
     d.cam.addEventListener('click', () => this.h.onCamera?.());
+    d.drift.addEventListener('click', () => this.h.onDrift?.());
+    this._hold(d.hand, (on) => this.h.onHandbrake?.(on ? 1 : 0));
     d.reset.addEventListener('click', () => this.h.onReset?.());
     this._hold(d.steerLeft, (on) => this._steer('left', on));
     this._hold(d.steerRight, (on) => this._steer('right', on));
@@ -295,7 +306,35 @@ export class Hud {
     this.dom.ride.setAttribute('aria-label', ride ? 'Ko‘rgazma zaliga qaytish' : 'Samarqand ko‘chalarida sayr');
     this._steerKeys.left = this._steerKeys.right = false;
     this._steer('left', false);
+    this._space(false);
     if (ride) this.setCreditsOpen(false);
+  }
+
+  /** Drift mode on the button (ride). */
+  setDrift(on) {
+    this.dom.drift.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  /**
+   * Space is the brake: on the street the handbrake (as in driving games: the one that locks the
+   * rear wheels and starts a slide), in the hall the footbrake.
+   */
+  _space(on) {
+    if (on === !!this._spaceAs) return;
+    if (on) {
+      this._spaceAs = this.mode === 'ride' ? 'hand' : 'brake';
+    } else if (!this._spaceAs) {
+      return;
+    }
+    const as = this._spaceAs;
+    if (!on) this._spaceAs = null;
+    if (as === 'hand') {
+      this.dom.hand.classList.toggle('is-down', on);
+      this.h.onHandbrake?.(on ? 1 : 0);
+    } else {
+      this.dom.brake.classList.toggle('is-down', on);
+      this.h.onBrake(on ? 1 : 0);
+    }
   }
 
   /** The street the car is on and the sight near by (ride). */
@@ -322,9 +361,11 @@ export class Hud {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c)) e.preventDefault();
       if (this._keysDown.has(c)) return;
       this._keysDown.add(c);
-      if (c === 'ArrowUp' || c === 'KeyW' || c === 'Space') {
+      if (c === 'ArrowUp' || c === 'KeyW') {
         this.dom.gas.classList.add('is-down');
         this.h.onThrottle(1);
+      } else if (c === 'Space') {
+        this._space(true);
       } else if (c === 'ArrowDown' || c === 'KeyS') {
         this.dom.brake.classList.add('is-down');
         this.h.onBrake(1);
@@ -335,6 +376,7 @@ export class Hud {
         if (this.mode === 'ride') this._steer('left', true);
         else this.h.onShift(-1);
       } else if (this.mode === 'ride' && c === 'KeyC') this.h.onCamera?.();
+      else if (this.mode === 'ride' && c === 'KeyF') this.h.onDrift?.();
       else if (this.mode === 'ride' && c === 'KeyR') this.h.onReset?.();
       else if (c === 'KeyE' || c === 'Enter') this.h.onStartStop();
       else if (c === 'KeyH') {
@@ -346,9 +388,11 @@ export class Hud {
     this._onKeyUp = (e) => {
       const c = e.code;
       this._keysDown.delete(c);
-      if (c === 'ArrowUp' || c === 'KeyW' || c === 'Space') {
+      if (c === 'ArrowUp' || c === 'KeyW') {
         this.dom.gas.classList.remove('is-down');
         this.h.onThrottle(0);
+      } else if (c === 'Space') {
+        this._space(false);
       } else if (c === 'ArrowDown' || c === 'KeyS') {
         this.dom.brake.classList.remove('is-down');
         this.h.onBrake(0);
@@ -364,12 +408,14 @@ export class Hud {
     this._onBlur = () => {
       // Keys released while the window was unfocused never fire keyup.
       this._keysDown.clear();
+      this._space(false);
       this.h.onThrottle(0);
       this.h.onBrake(0);
+      this.h.onHandbrake?.(0);
       this.h.onHorn(false);
       this._steerKeys.left = this._steerKeys.right = false;
       this._steer('left', false);
-      for (const b of [this.dom.gas, this.dom.brake, this.dom.horn]) b.classList.remove('is-down');
+      for (const b of [this.dom.gas, this.dom.brake, this.dom.horn, this.dom.hand]) b.classList.remove('is-down');
     };
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -414,6 +460,7 @@ export class Hud {
     const sources = [
       ['3D model', config.credit?.replace(/^Model:\s*/, '')],
       ['Ovoz', config.audioCredit],
+      ['Shinalar ovozi', '“Skids & Screeches Tarmac” · Pole Position Production · Sonniss #GameAudioGDC'],
       ['Signal', config.hornCredit],
       ['Yorug‘lik', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
       ['Shahar xaritasi', '© OpenStreetMap contributors · ODbL'],

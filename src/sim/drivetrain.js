@@ -28,6 +28,7 @@ export class Drivetrain {
     this.throttle = 0; // driver input 0..1
     this.brake = 0;
     this.speed = 0; // m/s at the tyre
+    this.spin = 0; // m/s the driven tyres turn faster than the road (wheelspin, street drift)
     this.load = 0; // smoothed engine load for the sound, 0..1
     this.accel = 0; // m/s^2, for body squat
     this.rpmRate = 0; // rpm/s, for the torque reaction
@@ -41,6 +42,11 @@ export class Drivetrain {
 
   get wheelOmega() {
     return this.speed / this.spec.wheelRadius;
+  }
+
+  /** The driven wheels: faster than the road while they spin. */
+  get driveOmega() {
+    return (this.speed + this.spin) / this.spec.wheelRadius;
   }
 
   get speedKmh() {
@@ -81,7 +87,7 @@ export class Drivetrain {
   lockedRpm(gear) {
     if (gear < 1) return 0;
     const s = this.spec;
-    return (this.speed / (2 * Math.PI * s.wheelRadius)) * 60 * s.gears[gear - 1] * s.finalDrive;
+    return ((this.speed + this.spin) / (2 * Math.PI * s.wheelRadius)) * 60 * s.gears[gear - 1] * s.finalDrive;
   }
 
   start() {
@@ -218,6 +224,7 @@ export class Drivetrain {
 
     // Without the engine the clutch is effectively open: the wheels just coast down.
     this.accel = (this.speed - prevSpeed) / Math.max(dt, 1e-4);
+    this.push = Math.max(0, drive); // the engine's push at the wheels, m/s^2 (tyre grip on the street)
     this.rpmRate = (this.rpm - prevRpm) / Math.max(dt, 1e-4);
     const loadGoal = running ? (clutchOpen ? throttle * 0.75 : throttle) : 0;
     this.load = approach(this.load, loadGoal, loadGoal > this.load ? 16 : 9, dt);

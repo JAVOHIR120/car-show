@@ -8,6 +8,7 @@ $root = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets-src\sounds'
 
 $y2016 = 'sonniss-gdc-2016-game-audio-bundle-normalized'
 $y2017 = 'sonniss-gdc-2017-game-audio-bundle-normalized'
+$y2018 = 'sonniss-gdc-2018-game-audio-bundle-normalized'
 $y2019 = 'sonniss-gdc-2019-game-audio-bundle-normalized'
 $y2020 = 'sonniss-gdc-2020-game-audio-bundle-normalized'
 $all = 'alexander-kopeikin-moscow-ambience' # every bundle in one item ("Sonniss free packs")
@@ -30,7 +31,8 @@ $files = @(
   @{ item = $all; src = 'Pole Position - Camaro ZL1 2014/Camaro_ZL1_t5_Onbrd_Drive_Ramps_Stop_Off_Exhaust_Center_DPA4062.wav'; dst = 'camaro-zl1\zl1_onb_drive_ramps_stop_off_exhaust.wav' },
   @{ item = $all; src = 'Pole Position - Corvette C7 Z06 2016/Corvette_C7_t10_Var_SFX_Horn_Various_XY_RSM191.wav'; dst = 'corvette-c7\c7_horn.wav' },
   @{ item = $y2016; src = 'Pole Position Production - Skoda Octavia 1.6 (2008)/Skoda_Octavia_1.6_t1_onboard_start_stop_idle_blip_steadies_Exhaust_Catalysator.wav'; dst = 'nexia2\skoda_onb_start_idle_blips_steadies_off_exhaust.wav' },
-  @{ item = $y2019; src = 'Pole Position - Peugeot 307 SW 2004/peugeot_307_sw_t23_onbrd_horn_various_AMBEO_1.wav'; dst = 'peugeot-307\peugeot307_horn.wav' }
+  @{ item = $y2019; src = 'Pole Position - Peugeot 307 SW 2004/peugeot_307_sw_t23_onbrd_horn_various_AMBEO_1.wav'; dst = 'peugeot-307\peugeot307_horn.wav' },
+  @{ item = $y2018; src = 'Pole Position - Skids & Screeches Tarmac/Skids_Tarmac_t4_exterior_skidding_in_circles_MKH8060_stand.flac'; dst = 'skids\skids_t4_circles.flac' }
 )
 
 function Get-RemoteSize([string]$url) {

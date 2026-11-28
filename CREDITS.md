@@ -26,7 +26,7 @@ Notes:
 ## Sound
 
 All engine, horn and gear sounds are real recordings by **Pole Position Production**, taken from the
-free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2019, 2020).
+free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2018, 2019, 2020).
 
 - Licence: "The Sonniss #GameAudioGDC Bundle Licensing Agreement": royalty-free, commercial use
   allowed, no attribution required, the sounds may not be resold as they are and may not be used to
@@ -45,6 +45,10 @@ free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2019, 2020).
 | `nexia2` engine | Daewoo Nexia 2 | Skoda Octavia 1.6 MPI 2008 (an eight-valve inline-four like the Nexia's 1.5 A15SMS; no clean recording of a Nexia itself is in these libraries), on board at the exhaust: start, warm idle, shutdown, nine loops from steady holds in neutral (870 to 6012 rpm, the top is the cut-off), each hold set to the loudness of an engine under load; no closed-throttle layer (none was recorded) |
 | `nexia2` horn | Daewoo Nexia 2 | Peugeot 307 SW, horn |
 | gear shift | all | Ford LTD Crown Victoria 1990, gear shifter |
+| `road` tyres | every car on the street | "Skids & Screeches Tarmac", take 4: a car skidding in circles on dry asphalt, from a stand. High-passed at 850 Hz to leave out the skidding car's own engine; two loops, a scrub (tyres just past their grip) and a squeal (a full slide), `tools/audio/skid.mjs` |
+
+The rolling of the tyres, the wind and the knock against a wall are shaped noise, made in the
+browser (`src/audio/roadAudio.js`), not recordings.
 
 Exhaust pops are the cars' own: cracks found in the same takes (3 for the M4: its take holds no more real ones; 10 for the
 Aventador, 12 for the Camaro ZL1) and lifted out of the engine sound around them by spectral

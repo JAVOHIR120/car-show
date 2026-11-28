@@ -8,6 +8,7 @@ const BLUR_FROM = MathUtils.degToRad(0.2);
 const X_AXIS = new Vector3(1, 0, 0);
 const _box = new Box3();
 const _v = new Vector3();
+const BODY_PIVOT = new Vector3(0, 0.4, 0);
 const _up = new Vector3(0, 1, 0);
 const _steerQuat = new Quaternion();
 
@@ -525,7 +526,11 @@ export class CarRig {
     // Wheels. A rim that turns more than half a spoke period per frame appears to run backwards,
     // so the turn per frame saturates below that: 0.3 of a period drawn sharp, 0.4 with the
     // sub-frame copies (their streaks make the direction unmistakable).
-    if (Math.abs(s.wheelOmega) > 1e-3) {
+    // On the street the driven wheels can turn faster than the road (wheelspin) and the rear ones
+    // stop under the handbrake.
+    const driveOmega = s.driveOmega ?? s.wheelOmega;
+    const lock = s.rearLock ?? 0;
+    if (Math.abs(s.wheelOmega) > 1e-3 || Math.abs(driveOmega) > 1e-3) {
       // Rotate which pixels hold which copy, so every pixel shows every copy in turn.
       const copies = this.blurActive;
       this._spinFrame = (this._spinFrame + 1) % copies;
@@ -538,7 +543,8 @@ export class CarRig {
         const b = copies < 2 || viewerX * Math.sign(side) < -Math.abs(side) ? null : w.blur;
         // Both sides keep the same rate, so the car never shows two wheel speeds at once.
         const limit = ((w.blur && copies > 1 ? 0.4 : 0.3) * TAU) / (w.pattern.spokes || 10);
-        const step = limit * Math.tanh((s.wheelOmega * dt) / limit);
+        const omega = (w.driven ? driveOmega : s.wheelOmega) * (w.front ? 1 : 1 - lock);
+        const step = limit * Math.tanh((omega * dt) / limit);
         w.angle = (w.angle + step) % TAU;
         if (b && Math.abs(step) > BLUR_FROM) {
           // One copy per equal slice of the arc travelled this frame, jittered inside its slice.
@@ -574,15 +580,29 @@ export class CarRig {
       active = true;
     }
 
-    // Body reactions: a damped spring toward the torque / squat targets.
-    const lean = MathUtils.clamp(s.lateral ?? 0, -1.3, 1.3) * 0.036; // two degrees a g, outwards
+    // Body reactions: a damped spring toward the torque / squat targets. On the street the body
+    // rides its springs as a road car does: it rolls out of a bend, dives under the brakes and
+    // squats under the throttle by its own amounts (`suspension` in cars.js, degrees a g: a soft
+    // family saloon five and a half of roll, a sports coupe under four, a supercar under three),
+    // on springs of 1.4 Hz in roll and 1.6 Hz in pitch that settle with a little overshoot. On
+    // the show floor it only rocks on its engine mounts.
+    const street = !!s.rolling;
+    const susp = this.config.suspension ?? {};
+    const rollPerG = MathUtils.degToRad(susp.roll ?? 3.5);
+    const lean = MathUtils.clamp(s.lateral ?? 0, -1.4, 1.4) * (street ? rollPerG : 0.036);
+    const ax = MathUtils.clamp((s.accel ?? 0) / 9.81, -1.2, 1.2);
+    const dive = MathUtils.degToRad(susp.dive ?? 1.8);
+    const squat = MathUtils.degToRad(susp.squat ?? 1.2);
+    const pitchBy = street ? (ax < 0 ? dive : squat) : 0.011;
     const rollGoal = reducedMotion ? 0 : MathUtils.clamp(s.rollTorque, -1, 1) * 0.007 + lean;
-    const pitchGoal = reducedMotion ? 0 : MathUtils.clamp(s.accel / 9, -1, 1) * -0.011;
-    const k = 190;
-    const c = 15;
-    this._rollVel += (k * (rollGoal - this._roll) - c * this._rollVel) * dt;
+    const pitchGoal = reducedMotion ? 0 : -ax * pitchBy;
+    const kr = street ? 77 : 190;
+    const cr = street ? 7.4 : 15;
+    const kp = street ? 101 : 190;
+    const cp = street ? 9 : 15;
+    this._rollVel += (kr * (rollGoal - this._roll) - cr * this._rollVel) * dt;
     this._roll += this._rollVel * dt;
-    this._pitchVel += (k * (pitchGoal - this._pitch) - c * this._pitchVel) * dt;
+    this._pitchVel += (kp * (pitchGoal - this._pitch) - cp * this._pitchVel) * dt;
     this._pitch += this._pitchVel * dt;
     if (Math.abs(this._roll - rollGoal) + Math.abs(this._rollVel) + Math.abs(this._pitch - pitchGoal) + Math.abs(this._pitchVel) > 1e-5) {
       active = true;
@@ -593,6 +613,10 @@ export class CarRig {
     }
     this.body.rotation.z = this._roll;
     this.body.rotation.x = this._pitch;
+    // about the roll and pitch centres, 0.4 m up between the axles, not about the floor: the
+    // body leans over its wheels instead of sliding off them
+    _v.copy(BODY_PIVOT).applyEuler(this.body.rotation);
+    this.body.position.copy(BODY_PIVOT).sub(_v);
 
     if (this._paintT < 1) {
       this._paintT = Math.min(this._paintT + dt / 0.45, 1);

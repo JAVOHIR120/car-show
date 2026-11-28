@@ -757,6 +757,73 @@ export function installDevTools(app) {
     return { builtMs: built, ...app.ride.city.stats, calls: r.render.calls, drawnTriangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null };
   }
 
+  /**
+   * Drive by script on the street, frame by frame at a fixed step with the live loop stopped, and
+   * log what the car does. Each part: { for: s, gas, brake, steer, hand, drift } (inputs held for
+   * that long); `shots: [{ at: s, name, view }]` captures frames on the way; `keep` leaves the
+   * live loop stopped afterwards (for captures of the scene as the script left it).
+   */
+  async function drive(script, { dt = 1 / 60, every = 0.25, shots = [], keep = false } = {}) {
+    const r = app.ride;
+    const v = r.vehicle;
+    const sim = app.sim;
+    stage.renderer.setAnimationLoop(null);
+    const log = [];
+    const deg = (a) => +((a * 180) / Math.PI).toFixed(1);
+    let t = 0;
+    let next = 0;
+    const pending = [...shots].sort((a, b) => a.at - b.at);
+    try {
+      for (const part of script) {
+        if (part.drift !== undefined && part.drift !== r.drift) app.hud.h.onDrift();
+        r.input.gas = part.gas ?? 0;
+        r.input.brake = part.brake ?? 0;
+        r.input.steer = part.steer ?? 0;
+        r.input.handbrake = part.hand ?? 0;
+        const n = Math.round((part.for ?? 1) / dt);
+        for (let i = 0; i < n; i++) {
+          const state = app.frame(dt);
+          state.viewer = stage.camera.position;
+          app.car.update(dt, state, stage.reducedMotion);
+          r.afterCar(dt);
+          t += dt;
+          if (t >= next - 1e-9) {
+            next += every;
+            log.push({
+              t: +t.toFixed(2),
+              kmh: +(sim.speed * 3.6).toFixed(1),
+              gear: sim.gear,
+              rpm: Math.round(sim.rpm),
+              spin: +sim.spin.toFixed(1),
+              slip: deg(v.slip),
+              yaw: +v.yawRate.toFixed(2),
+              steer: deg(v.steer),
+              rear: +v.rearSlide.toFixed(2),
+              front: +v.frontSlide.toFixed(2),
+              latG: +v.lateral.toFixed(2),
+              roll: deg(app.car.body.rotation.z),
+              pitch: deg(app.car.body.rotation.x),
+              x: +v.x.toFixed(1),
+              z: +v.z.toFixed(1),
+              hdg: deg(v.heading),
+            });
+          }
+          while (pending.length && t >= pending[0].at - 1e-9) {
+            const s = pending.shift();
+            if (s.view !== undefined) r.view = s.view;
+            r._camera(0, false);
+            stage.renderNow();
+            await snap(s.name);
+          }
+        }
+      }
+    } finally {
+      r.input.gas = r.input.brake = r.input.steer = r.input.handbrake = 0;
+      if (!keep) stage.renderer.setAnimationLoop((time) => stage._frame(time));
+    }
+    return log;
+  }
+
   /** Camera by hand on the street: eye and look-at in metres, then a capture. */
   async function rideShot(name, eye, look, fov) {
     app.ride.setCamera(eye, look, fov);
@@ -1359,6 +1426,7 @@ export function installDevTools(app) {
     scanLook,
     ride,
     rideShot,
+    drive,
     popCheck,
     snap,
     shot,

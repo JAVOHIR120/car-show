@@ -55,6 +55,13 @@ class App {
       onSteer: (v) => this.ride && (this.ride.input.steer = v),
       onCamera: () => this.ride?.active && this.hud.toast(`Kamera: ${this.ride.nextView()}`),
       onReset: () => this.ride?.active && this.ride.reset(),
+      onHandbrake: (v) => this.ride && (this.ride.input.handbrake = v),
+      onDrift: () => {
+        if (!this.ride?.active) return;
+        const on = this.ride.toggleDrift();
+        this.hud.setDrift(on);
+        this.hud.toast(on ? 'Drift rejimi: yoqildi · Space qo‘l tormozi, gaz va rul bilan sirpaning' : 'Drift rejimi: o‘chirildi');
+      },
       onHorn: (on) => this.horn(on),
       onView: (name) => this.setView(name),
       onPaint: (i) => this.setPaint(i),
@@ -105,6 +112,7 @@ class App {
       await this.ride.load((f) => setProgress(0.04 + 0.94 * f));
       this.ride.enter(this.hud.mapCanvas);
       this.hud.setMode('ride');
+      this.hud.setDrift(this.ride.drift);
       url.searchParams.set('ride', '1');
       window.history.replaceState(null, '', url);
       this.stage.setInsets(this.hud.insets());

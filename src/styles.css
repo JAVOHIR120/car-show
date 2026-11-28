@@ -867,6 +867,32 @@ button:focus-visible {
   color: var(--ink);
 }
 
+/* the handbrake: on the street only, beside the footbrake */
+.pedal--hand {
+  display: none;
+  height: 62px;
+  color: var(--ink-dim);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.is-ride .pedal--hand {
+  display: grid;
+}
+
+.pedal--hand.is-down {
+  background-color: rgba(255, 255, 255, 0.88);
+  color: #111;
+}
+
+.drift-btn[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #160702;
+}
+
 .pedal.is-down {
   transform: translateY(4px) scale(0.97);
 }
@@ -1190,7 +1216,8 @@ kbd {
     font-size: 14px;
   }
 
-  .pedal--brake {
+  .pedal--brake,
+  .pedal--hand {
     height: 58px;
     flex: 0.8;
   }
@@ -1479,7 +1506,8 @@ kbd {
     padding-bottom: 8px;
   }
 
-  .pedal--brake {
+  .pedal--brake,
+  .pedal--hand {
     flex: none;
     height: 54px;
   }

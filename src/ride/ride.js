@@ -1,7 +1,7 @@
 // The ride: the car leaves the show floor and drives through Samarkand. This file switches the
 // stage between the two worlds and runs the drive: the driver's inputs, an automatic gearbox on
 // top of the show floor's drivetrain, the car on the street, the camera behind it, the map.
-import { AgXToneMapping, MathUtils, Scene, Vector3, WebGLRenderTarget } from 'three';
+import { AgXToneMapping, MathUtils, Matrix4, Scene, Vector3, WebGLRenderTarget } from 'three';
 import { createPost } from './post.js';
 import { Cockpit } from '../scene/cockpit.js';
 import { RoadAudio } from '../audio/roadAudio.js';
@@ -11,6 +11,7 @@ import { buildCity, VIEW_LAYER } from './city.js';
 import { SCANS, loadScan, regionOf } from './scans.js';
 import { Vehicle } from './vehicle.js';
 import { Minimap } from './minimap.js';
+import { TyreMarks } from './tyreMarks.js';
 
 // Daylight is some ten times brighter than the hall: the lens is stopped down to match.
 const EXPOSURE = 0.6;
@@ -25,6 +26,10 @@ const VIEWS = [
 ];
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const _bodyM = new Matrix4();
+const _stanceInv = new Matrix4();
+const _up = new Vector3();
+const UP = new Vector3(0, 1, 0);
 
 export class Ride {
   constructor(app) {
@@ -36,8 +41,10 @@ export class Ride {
     this.scans = [];
     this.vehicle = null;
     this.minimap = null;
-    this.input = { steer: 0, gas: 0, brake: 0 };
+    this.input = { steer: 0, gas: 0, brake: 0, handbrake: 0 };
     this.reverse = false;
+    this.drift = false; // drift mode: the tyres can let go (see vehicle.js)
+    this.marks = null;
     this.view = 0;
     this.where = { street: '', sight: '' };
     this._yaw = 0;
@@ -114,6 +121,7 @@ export class Ride {
     }
     this.regions = regions;
     this.vehicle = new Vehicle(city.index);
+    this.marks = new TyreMarks(city.group);
     onProgress?.(1);
   }
 
@@ -176,10 +184,12 @@ export class Ride {
     stage.ride = this;
     if (mapCanvas && (!this.minimap || this.minimap.canvas !== mapCanvas)) this.minimap = new Minimap(mapCanvas, this.data, this.regions);
     this.vehicle.setCar(stage.car);
+    this.vehicle.drift = this.drift;
+    this.marks.setCar(stage.car);
     this._cockpitFor(stage.car);
     const s = this.data.spawn;
     this.reverse = false;
-    this.input.steer = this.input.gas = this.input.brake = 0;
+    this.input.steer = this.input.gas = this.input.brake = this.input.handbrake = 0;
     this._lastRoad = { x: s.x, z: s.z, heading: s.heading };
     this.placeCar(s.x, s.z, s.heading);
     stage.canvas.addEventListener('pointerdown', this._onDown);
@@ -206,6 +216,7 @@ export class Ride {
     const sim = app.sim;
     if (sim) {
       sim.speed = 0;
+      sim.spin = 0;
       sim.brake = 0;
       sim.gear = 0;
       sim._shift = null;
@@ -252,9 +263,18 @@ export class Ride {
 
   placeCar(x, z, heading) {
     this.vehicle.place(x, z, heading);
+    if (this.app.sim) this.app.sim.spin = 0;
+    this.marks?.cut();
     this._yaw = heading;
     this._orbit = 0;
     this._applyPose();
+  }
+
+  /** Drift mode on or off. @returns {boolean} on */
+  toggleDrift() {
+    this.drift = !this.drift;
+    if (this.vehicle) this.vehicle.drift = this.drift;
+    return this.drift;
   }
 
   /** Back onto the last stretch of road the car was driving on. */
@@ -308,15 +328,35 @@ export class Ride {
       app.throttleTarget = sim.speed < 7 ? input.brake * 0.42 : 0;
       sim.brake = input.gas;
     } else {
-      app.throttleTarget = input.gas;
+      app.throttleTarget = input.gas * this._driftThrottle(dt);
       sim.brake = input.brake;
     }
     // automatic gearbox
     this._shiftWait -= dt;
     if (sim.shifting || this._shiftWait > 0) return;
+    // In a slide a driver holds the gear: a shift mid-drift drops the power and the car
+    // straightens or spins. Only the limiter itself moves it up.
+    const v = this.vehicle;
+    if (v.drift && !this.reverse && sim.gear >= 1 && (Math.abs(v.slip) > 0.1 || this.input.handbrake > 0)) {
+      if (sim.gear < sim.spec.gears.length && sim.rpm > sim.spec.redline * 0.985 && sim.shiftUp()) this._shiftWait = 0.4;
+      return;
+    }
     const want = this._gearFor(sim, app.throttleTarget);
     if (want === sim.gear) return;
     if (want > sim.gear ? sim.shiftUp() : sim.shiftDown()) this._shiftWait = 0.4;
+  }
+
+  /**
+   * Drift mode's throttle, as the drift modes of real cars do it (BMW's M Dynamic Mode, Ford's
+   * Drift Mode): the driven wheels may spin, but only within a window, so the tyres keep some of
+   * their side grip and full throttle holds a slide instead of washing it wide. The engine is
+   * eased back while the wheels spin more than 4 m/s faster than the road, never below 0.3.
+   */
+  _driftThrottle(dt) {
+    const v = this.vehicle;
+    const want = v.drift ? Math.max(0.3, Math.min(1, 1 - (v.spin - 4) / 5)) : 1;
+    this._tc = (this._tc ?? 1) + (want - (this._tc ?? 1)) * (1 - Math.exp(-dt * (want < (this._tc ?? 1) ? 14 : 5)));
+    return this._tc;
   }
 
   _gearFor(sim, throttle) {
@@ -325,6 +365,13 @@ export class Ride {
     if (g === 0) return throttle > 0.03 || sim.speed > 1 ? 1 : 0;
     if (this.reverse) return g > 1 ? g - 1 : 1;
     const f = sim.rpm / s.redline;
+    // Drift mode: the gears are held as a drifter holds them, up only near the limiter and down
+    // only when the revs have fallen away; no kick-down (a shift in a slide breaks it).
+    if (this.vehicle.drift) {
+      if (g < s.gears.length && f > 0.97) return g + 1;
+      if (g > 1 && f < 0.3) return g - 1;
+      return g;
+    }
     // light foot: early shifts; flat out: to the top of the revs
     if (g < s.gears.length && f > 0.56 + 0.38 * throttle) return g + 1;
     if (g > 1 && f < 0.24 + 0.2 * throttle) return g - 1;
@@ -335,10 +382,22 @@ export class Ride {
   /** After the drivetrain's step: move the car with the speed it now has. */
   move(dt) {
     const sim = this.app.sim;
+    const v = this.vehicle;
     const dir = this.reverse ? -1 : 1;
-    const r = this.vehicle.step(dt, sim.speed * dir, this.input.steer);
+    // the handbrake comes on in a tenth of a second and off a little slower
+    v.handbrake += Math.max(-dt / 0.15, Math.min(dt / 0.1, this.input.handbrake - v.handbrake));
+    const push = this.reverse ? 0 : (sim.push ?? 0);
+    const r = v.step(dt, sim.speed * dir, this.input.steer, sim.accel * dir, push);
     if (r.keep < 1) sim.speed *= r.keep;
     if (r.scrub > 0.01 && sim.speed > 0) sim.speed = Math.max(0, sim.speed - r.scrub * dt);
+    if (this.reverse) {
+      sim.spin = 0;
+      return;
+    }
+    // The slide trades speed along the car for speed across it. The push the tyres cannot put
+    // down does not move the car: it turns the driven wheels faster than the road.
+    sim.speed = Math.max(0, sim.speed + r.along * dt);
+    sim.spin = v.spin;
   }
 
   /** What the car's body and wheels are doing, for the rig. */
@@ -347,6 +406,8 @@ export class Ride {
     const dir = this.reverse ? -1 : 1;
     state.rolling = true;
     state.wheelOmega = sim.wheelOmega * dir;
+    state.driveOmega = sim.driveOmega * dir;
+    state.rearLock = Math.min(1, this.vehicle.handbrake * 1.4);
     state.accel = sim.accel * dir;
     state.steer = this.vehicle.steer;
     state.lateral = this.vehicle.lateral;
@@ -369,15 +430,22 @@ export class Ride {
       gear: this.reverse ? 'R' : (sim?.gear ?? 0),
       running: sim?.state === 'running',
     });
+    // rubber on the road, smoke in the air
+    const v = this.vehicle;
+    const spin = sim?.spin ?? 0;
+    this.marks.update(dt, v, (sim?.speed ?? 0) * (this.reverse ? -1 : 1), spin);
     // the tyres, the wind, the cabin
     if (this.app.audio?.ctx) {
       this.road ??= new RoadAudio(this.app.audio);
+      const moving = Math.abs(sim?.speed ?? 0) > 0.6 || spin > 0.5;
       this.road.update(dt, {
         kmh: Math.abs(sim?.speed ?? 0) * 3.6,
-        lateralG: this.vehicle.lateral,
+        lateralG: v.lateral,
         brake: this.reverse ? this.input.gas : this.input.brake,
-        bump: this.vehicle.bump,
+        bump: v.bump,
         cabin: !!VIEWS[this.view].cabin,
+        slide: moving ? Math.max(v.rearSlide, v.frontSlide * 0.8, Math.min(1, spin / 5)) : 0,
+        slideSpeed: Math.max(v.slideSpeed, spin),
       });
     }
     this._camera(dt, false);
@@ -491,20 +559,37 @@ export class Ride {
       e.x -= MathUtils.clamp(vehicle.lateral, -1.3, 1.3) * 0.028;
       e.z -= MathUtils.clamp((this.app.sim?.accel ?? 0) / 9.81, -1, 1) * 0.022;
       car.root.updateMatrixWorld();
+      // eyes on the road, ten metres ahead and a little down; in a slide the driver looks where
+      // the car is going; a drag looks round
+      const turn = this._orbit + MathUtils.clamp(vehicle.slip, -1.1, 1.1) * 0.6;
+      this._look.set(e.x + Math.sin(turn) * 10, e.y - 0.85, e.z + Math.cos(turn) * 10);
+      // The seat rides on the body's springs: the head moves with the cabin as it rolls and
+      // pitches, and the horizon tilts by most of the roll (the neck takes back a little).
+      _up.set(0, 1, 0);
+      if (car.body && car.stance) {
+        _bodyM.copy(car.stance.matrix).multiply(car.body.matrix).multiply(_stanceInv.copy(car.stance.matrix).invert());
+        e.applyMatrix4(_bodyM);
+        this._look.applyMatrix4(_bodyM);
+        _up.transformDirection(_bodyM).lerp(UP, 0.3).normalize();
+      }
+      _up.transformDirection(car.root.matrixWorld);
       camera.position.copy(e);
       car.root.localToWorld(camera.position);
-      // eyes on the road, ten metres ahead and a little down; a drag looks round
-      this._look.set(e.x + Math.sin(this._orbit) * 10, e.y - 0.85, e.z + Math.cos(this._orbit) * 10);
       car.root.localToWorld(this._look);
+      camera.up.copy(_up);
       camera.lookAt(this._look);
+      camera.up.set(0, 1, 0);
     } else if (view.mount) {
       const y = car.size.y * 0.8;
       const yaw = vehicle.heading + this._orbit;
       camera.position.set(vehicle.x + fx * car.size.z * 0.1, y, vehicle.z + fz * car.size.z * 0.1);
       camera.lookAt(camera.position.x + Math.sin(yaw) * 20, y - 0.9, camera.position.z + Math.cos(yaw) * 20);
     } else {
-      // the camera swings round behind the car a moment after it turns; in reverse it looks back
-      const behind = vehicle.heading + (this.reverse && speed > 0.5 ? Math.PI : 0);
+      // The camera swings round behind the car a moment after it turns; in reverse it looks back.
+      // In a slide it follows where the car is going, so the car is seen side-on (most of the
+      // slip: a little of the heading stays, so the car never swings out of the picture).
+      const course = vehicle.heading + MathUtils.clamp(vehicle.slip, -1.2, 1.2) * 0.8;
+      const behind = this.reverse && speed > 0.5 ? vehicle.heading + Math.PI : course;
       this._yaw = snap ? behind : this._yaw + wrap(behind - this._yaw) * (1 - Math.exp(-dt * view.follow));
       const yaw = this._yaw + this._orbit;
       const back = car.size.z * 0.5 + view.back + fast * 1.2;
@@ -523,7 +608,7 @@ export class Ride {
         ey += (1 - k) * 1.4;
       }
       camera.position.set(ex, ey, ez);
-      camera.lookAt(vehicle.x + fx * view.ahead, view.lookUp, vehicle.z + fz * view.ahead);
+      camera.lookAt(vehicle.x + Math.sin(course) * view.ahead, view.lookUp, vehicle.z + Math.cos(course) * view.ahead);
     }
     fov = Math.round(fov * 10) / 10;
     if (camera.fov !== fov) {

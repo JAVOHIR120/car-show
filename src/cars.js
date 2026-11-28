@@ -50,6 +50,7 @@ export const CARS = [
       ],
     },
     drive: 'rwd',
+    suspension: { roll: 3.6, dive: 1.6, squat: 1.1 }, // degrees a g: a stiff sports coupe
     glass: [
       { match: /^ARm4_glass$/, tint: '#141a1e', opacity: 0.36 },
       { match: /^ARm4_glass_tinted$/, tint: '#07090b', opacity: 0.74 },
@@ -127,6 +128,7 @@ export const CARS = [
     // the steering wheel is part of the cabin mesh; the digital cluster is redrawn on its display
     cockpit: { eye: [0.37, 0.98, -0.25], display: { material: 'Display', kind: 'lambo' } },
     drive: 'awd',
+    suspension: { roll: 2.6, dive: 1.2, squat: 0.9 }, // a supercar on racing springs
     glass: [
       { match: /^Window_Glass$/, tint: '#0b0e11', opacity: 0.5 },
       { match: /^(Glass_Lights|Front_Light_Lens)$/, tint: '#30363b', opacity: 0.16 },
@@ -181,6 +183,7 @@ export const CARS = [
   },
   {
     id: 'concept-gt',
+    suspension: { roll: 3.0, dive: 1.4, squat: 1.0 }, // a low grand tourer
     make: 'Khronos',
     name: 'Concept GT',
     year: '2024',
@@ -267,6 +270,7 @@ export const CARS = [
     // the driver's eye (car metres, +X the car's left, +Z ahead); the wheel is part of the cabin mesh
     cockpit: { eye: [0.36, 1.16, -0.3] },
     drive: 'fwd',
+    suspension: { roll: 5.5, dive: 2.6, squat: 1.6 }, // a soft family saloon
     glass: [{ match: /^Black_Opaque__Glass$/, tint: '#0d1114', opacity: 0.42 }],
     paint: {
       match: /^Car_Paint_PL$/,
