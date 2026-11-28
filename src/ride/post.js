@@ -17,9 +17,9 @@ const Grade = {
   name: 'Grade',
   uniforms: {
     tDiffuse: { value: null },
-    saturation: { value: 0.84 },
-    tint: { value: new Vector3(1.03, 1.0, 0.94) }, // the warm, dusty light of a Samarkand summer
-    vignette: { value: 0.34 },
+    saturation: { value: 1.1 },
+    tint: { value: new Vector3(1.0, 1.0, 1.0) }, // the warm light of a Samarkand summer
+    vignette: { value: 0.28 },
     grain: { value: 0.014 },
     seed: { value: 0 },
   },

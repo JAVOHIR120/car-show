@@ -76,7 +76,7 @@ const GARDEN_WALL = new Color('#d6cab3');
 const CITY_WALL = new Color('#b89a6c');
 const WHITE = new Color('#ffffff');
 // real asphalt, a shade apart by the class of road (fresh on the main streets, bleached in the lanes)
-const ASPHALT_TINT = [new Color(0.44, 0.44, 0.46), new Color(0.48, 0.48, 0.49), new Color(0.54, 0.54, 0.54), new Color(0.62, 0.62, 0.61), new Color(0.68, 0.67, 0.64)];
+const ASPHALT_TINT = [new Color(0.4, 0.41, 0.44), new Color(0.43, 0.44, 0.47), new Color(0.47, 0.48, 0.51), new Color(0.56, 0.57, 0.58), new Color(0.64, 0.63, 0.61)];
 const GREEN = { [AREA.park]: new Color('#ffffff'), [AREA.wood]: new Color('#b9c79a'), [AREA.pitch]: new Color('#d8f0b0'), [AREA.grave]: new Color('#e6e0c0') };
 const PAINT = new Color('#ecebe4');
 // courtyard walls: whitewash, cream, clay, bare render; and the painted steel of their gates
@@ -92,6 +92,10 @@ const GAS = new Color('#e3b51f');
 const BALCONY = colors(['#ece9e2', '#d8dfe7', '#d3dccf', '#e8dfcf', '#cbd5df', '#f2f0ea', '#e3d2bd']);
 const BALCONY_GLASS = new Color('#3b4a55');
 const VERGE = new Color('#b6c08a'); // the dry grass of the street verges
+// the painted street fence: ochre panels, white pilasters and coping, a dark red plinth
+const FENCE_BODY = colors(['#e8cf86', '#e4c97e', '#ecd593', '#dfc67f']);
+const FENCE_WHITE = new Color('#f3f1ea');
+const FENCE_PLINTH = new Color('#7c3428');
 
 /**
  * An upright slab from a to b (a wall, a gate, a canopy): both faces and the top, and the
@@ -373,16 +377,20 @@ function lampGeometry() {
     g.deleteAttribute('uv');
     return g;
   };
-  const pole = tint(new CylinderGeometry(0.06, 0.1, 8.2, 8).toNonIndexed(), [0.03, 0.035, 0.04]);
-  pole.translate(0, 4.1, 0);
-  const arm = tint(new BoxGeometry(0.08, 0.08, 1.9).toNonIndexed(), [0.03, 0.035, 0.04]);
-  arm.translate(0, 8.15, 0.9);
-  const head = tint(new BoxGeometry(0.34, 0.12, 0.7).toNonIndexed(), [0.55, 0.55, 0.52]);
-  head.translate(0, 8.12, 1.85);
-  const g = mergeGeometries([pole, arm, head]);
-  pole.dispose();
-  arm.dispose();
-  head.dispose();
+  const steel = [0.42, 0.43, 0.44];
+  const base = tint(new CylinderGeometry(0.16, 0.18, 0.5, 10).toNonIndexed(), [0.3, 0.3, 0.3]);
+  base.translate(0, 0.25, 0);
+  const pole = tint(new CylinderGeometry(0.065, 0.12, 10.5, 10).toNonIndexed(), steel);
+  pole.translate(0, 5.25, 0);
+  // the arm rises a little as it reaches out over the road
+  const arm = tint(new BoxGeometry(0.07, 0.07, 2.3).toNonIndexed(), steel);
+  arm.rotateX(-0.2);
+  arm.translate(0, 10.45, 1.12);
+  const head = tint(new BoxGeometry(0.32, 0.1, 0.78).toNonIndexed(), [0.5, 0.51, 0.52]);
+  head.rotateX(-0.12);
+  head.translate(0, 10.68, 2.3);
+  const g = mergeGeometries([base, pole, arm, head]);
+  for (const part of [base, pole, arm, head]) part.dispose();
   return g;
 }
 
@@ -505,10 +513,11 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.52 })),
     yard: own(new MeshStandardMaterial({ map: T.plaster, normalMap: S.wall.normalMap, vertexColors: true, roughness: 0.95 })),
     yardBrick: own(new MeshStandardMaterial({ ...S.brick, vertexColors: true, roughness: 0.92 })),
+    kerbStone: own(new MeshStandardMaterial({ map: T.kerbStripe, roughness: 0.78 })),
     gate: own(new MeshStandardMaterial({ map: T.gate, vertexColors: true, roughness: 0.5, metalness: 0.35 })),
   };
   const lampGeo = own(lampGeometry());
-  const lampMat = own(new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }));
+  const lampMat = own(new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }));
 
   // --- bare ground: one sheet far past the map, with a hole where each scan brings its own ----------
   {
@@ -653,10 +662,16 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
   for (let i = 0; i < data.crossings.length; i += 4) {
     if (!inScan(data.crossings[i], data.crossings[i + 1])) cellAt(data.crossings[i], data.crossings[i + 1]).crossings.push(i);
   }
+  // no trees placed by rule in a monument's grounds: within 14 m of a scan there are none
+  const nearScan = (x, z) => {
+    if (!regions.length) return false;
+    for (let k = 0; k < 8; k++) if (inScan(x + Math.cos(k * 0.785) * 14, z + Math.sin(k * 0.785) * 14)) return true;
+    return false;
+  };
   for (let i = 0; i < data.trees.length; i += 3) {
     const x = data.trees[i];
     const z = data.trees[i + 1];
-    if (inScan(x, z)) continue;
+    if (inScan(x, z) || nearScan(x, z)) continue;
     cellAt(x, z).trees.push(i);
     index.addCircle(x, z, 0.3);
   }
@@ -756,6 +771,79 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
   let job = null; // the square being built, a step at a time
 
   /** Build a square at once (the part of the city the ride starts in, and views set by hand). */
+  /**
+   * The painted street fence of Samarkand: yellow-ochre plaster in panels between white
+   * pilasters, a dark red plinth, a white coping; now and then a door.
+   */
+  function streetFence(B, w) {
+    const p = w.pts;
+    const seed = (Math.round(p[0] * 7) * 73856093) ^ (Math.round(p[1] * 7) * 19349663);
+    const h = Math.min(Math.max(w.h, 2.2), 3.1);
+    const body = FENCE_BODY[Math.floor(rnd(seed, 2) * FENCE_BODY.length)];
+    let panel = 0;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const len = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
+      if (len < 0.3) continue;
+      const ux = (p[i + 2] - p[i]) / len;
+      const uz = (p[i + 3] - p[i + 1]) / len;
+      const at = (d) => [p[i] + ux * d, p[i + 1] + uz * d];
+      const [ax, az] = at(0);
+      const [bx, bz] = at(len);
+      if (inScan((ax + bx) / 2, (az + bz) / 2)) continue;
+      slab(B.yard, ax, az, bx, bz, 0.55, h, 0.3, body);
+      slab(B.yard, ax, az, bx, bz, 0, 0.55, 0.36, FENCE_PLINTH);
+      slab(B.yard, ax, az, bx, bz, h, h + 0.12, 0.42, FENCE_WHITE, { under: true });
+      const n = Math.max(1, Math.round(len / 4.2));
+      for (let k = 0; k <= n; k++) {
+        const [c0x, c0z] = at(Math.max(0, (k / n) * len - 0.22));
+        const [c1x, c1z] = at(Math.min(len, (k / n) * len + 0.22));
+        slab(B.yard, c0x, c0z, c1x, c1z, 0.55, h + 0.02, 0.4, FENCE_WHITE);
+        // a door in about one panel in seven
+        if (k < n && rnd(seed, panel++) < 0.14) {
+          const [d0x, d0z] = at(((k + 0.5) / n) * len - 0.55);
+          const [d1x, d1z] = at(((k + 0.5) / n) * len + 0.55);
+          slab(B.gate, d0x, d0z, d1x, d1z, 0, 2.15, 0.34, GATE[Math.floor(rnd(seed, panel + 99) * GATE.length)], { uv: [0.25, 0.75, 0, 1] });
+        }
+      }
+    }
+  }
+
+  /**
+   * A raised kerb along a main street, 16 cm, painted black and white a metre at a time, as
+   * Samarkand paints them. It stops where another street opens off this one.
+   */
+  function kerbStones(batch, r, shift) {
+    const p = r.pts;
+    const off = offsets(p);
+    const n = p.length / 2;
+    let run = 0;
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2] + off[i * 2] * shift;
+      const az = p[i * 2 + 1] + off[i * 2 + 1] * shift;
+      const bx = p[i * 2 + 2] + off[i * 2 + 2] * shift;
+      const bz = p[i * 2 + 3] + off[i * 2 + 3] * shift;
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      // pieces of two metres (one white and one black), in step with the distance along the street
+      let d = Math.ceil(run / 2) * 2 - run;
+      if (d > 0.05) d = Math.min(d, len);
+      for (let t0 = 0; t0 < len - 0.05; ) {
+        const t1 = Math.min(len, t0 === 0 && d > 0.05 ? d : t0 + 2);
+        const mx = ax + ((bx - ax) * (t0 + t1)) / (2 * len);
+        const mz = az + ((bz - az) * (t0 + t1)) / (2 * len);
+        const here = index.roadAt(mx, mz);
+        if (!here || here === r || (here.name === r.name && here.kind === r.kind)) {
+          const u0 = ((run + t0) % 2) / 2;
+          slab(batch, ax + ((bx - ax) * t0) / len, az + ((bz - az) * t0) / len, ax + ((bx - ax) * t1) / len, az + ((bz - az) * t1) / len, 0, 0.16, 0.22, WHITE, {
+            uv: [u0, u0 + (t1 - t0) / 2, 0, 0.08],
+          });
+        }
+        t0 = t1;
+      }
+      run += len;
+    }
+  }
+
   function buildCell(cell) {
     const job = cellJob(cell);
     while (!job.next().done);
@@ -773,7 +861,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     const meshes = [];
     const L = {};
     for (const [name, def] of Object.entries(LAYERS)) L[name] = new Batch(!!def.colors);
-    const B = { house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), gate: new Batch(true) };
+    const B = { house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), kerbStone: new Batch(true), gate: new Batch(true) };
 
     for (const a of cell.areas) {
       if (a.kind === AREA.water) polygon(L.water, a.ring, [], 0, 1);
@@ -803,6 +891,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
             ribbon(L.aryk, p, 0.22, 0, 1, undefined, { shift: side * (half + 3.38) });
             ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.1) });
             ribbon(L.kerb, p, 0.06, 0, 1, undefined, { shift: side * (half + 3.66) });
+            kerbStones(B.kerbStone, r, side * (half + 0.11));
           }
         }
         if (r.kind <= ROAD.residential) ribbon(L.kerb, p, half + 0.3, 0, 1);
@@ -883,6 +972,12 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       if (++step % 12 === 0) yield;
       if (w.kind === 3) {
         yardWall(B, w);
+        continue;
+      }
+      // mapped walls in the city (the Registan's enclosure is mapped as a city wall) are the
+      // painted street fence too
+      if (w.kind === 4 || w.kind === 0 || w.kind === 1) {
+        streetFence(B, w);
         continue;
       }
       const thick = w.kind === 1 ? 0.9 : 0.2;

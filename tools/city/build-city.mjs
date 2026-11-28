@@ -628,7 +628,8 @@ for (const r of roads) {
         const line = simplifyLine(run, 0.15);
         const len = line.slice(1).reduce((s, p, i) => s + dist(p, line[i]), 0);
         if (len >= 7) {
-          walls.push({ kind: 3, h: 2.1 + rnd(r.id, yardWalls) * 0.5, pts: line });
+          // along a main street: the painted street fence (kind 4); in a lane: yard walls (3)
+          walls.push({ kind: r.kind <= 2 ? 4 : 3, h: r.kind <= 2 ? 2.6 + rnd(r.id, yardWalls) * 0.4 : 2.1 + rnd(r.id, yardWalls) * 0.5, pts: line });
           yardWalls++;
           yardWallKm += len / 1000;
         }

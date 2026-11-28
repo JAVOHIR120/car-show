@@ -320,6 +320,17 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
     T.plaster = texture(cv, opt);
   }
 
+  // --- the kerb's paint: a metre white, a metre black (u runs two metres a repeat)
+  {
+    const [cv, x] = canvas(64, 16);
+    x.fillStyle = '#e9e7e0';
+    x.fillRect(0, 0, 32, 16);
+    x.fillStyle = '#2b2b2a';
+    x.fillRect(32, 0, 32, 16);
+    grain(x, 64, 16, 120, ['#9a978f', '#555451'], [1, 1.6], [0.08, 0.25]);
+    T.kerbStripe = texture(cv, opt);
+  }
+
   // --- a yard gate: two leaves of pressed steel, pale so each yard paints its own ----------------
   {
     const [cv, x] = canvas(256, 256);
