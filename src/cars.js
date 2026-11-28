@@ -36,6 +36,19 @@ export const CARS = [
     ],
     credit: 'Model: “BMW M4 f82” by Black Snow (Sketchfab), CC BY 4.0.',
     model: { url: '/models/bmw-m4.glb', yaw: 0, length: 4.671 },
+    // The driver's seat on the street: the eye, the steering wheel and the needles of the model's
+    // own cluster (measured on the model: car metres, +X the car's left, +Z ahead). Needle angles:
+    // degrees per unit, clockwise as the driver sees it is negative; `at` is the value the model
+    // shows at rest (speedo 165 km/h and tacho 4000 rpm point straight up).
+    cockpit: {
+      eye: [0.36, 1.1, -0.18],
+      steer: { nodes: ['ARm4_steer_carbon', 'ARm4_steer_stick_msport'], axis: [0, 1, 0], ratio: 12.5 },
+      needles: [
+        { node: 'ARm4_needle_speedo', value: 'speed', at: 165, perUnit: -0.709 },
+        { node: 'ARm4_needle_tacho', value: 'rpm', at: 4000, perUnit: -0.0235 },
+        { node: 'ARm4_needle_fuel', value: 'fixed', angle: -32 },
+      ],
+    },
     drive: 'rwd',
     glass: [
       { match: /^ARm4_glass$/, tint: '#141a1e', opacity: 0.36 },
@@ -111,6 +124,8 @@ export const CARS = [
     ],
     credit: 'Model: “Lamborghini Aventador with Interior” by BlackCube (Sketchfab), CC BY 4.0.',
     model: { url: '/models/aventador.glb', yaw: 0, length: 4.943 },
+    // the steering wheel is part of the cabin mesh; the digital cluster is redrawn on its display
+    cockpit: { eye: [0.37, 0.98, -0.25], display: { material: 'Display', kind: 'lambo' } },
     drive: 'awd',
     glass: [
       { match: /^Window_Glass$/, tint: '#0b0e11', opacity: 0.5 },
@@ -179,6 +194,12 @@ export const CARS = [
     ],
     credit: 'Model: “Car Concept” © Khronos Group / Eric Chadwick (Darmstadt Graphics Group), CC BY 4.0.',
     model: { url: '/models/concept-gt.glb', yaw: 0 },
+    // a central seat; the display sits on the dash above the wheel
+    cockpit: {
+      eye: [0, 0.95, 0.12],
+      steer: { nodes: ['InteriorSteeringCylinder'], axis: [0, 1, 0], ratio: 9 },
+      screen: { centre: [0, 0.822, 0.95], size: [0.26, 0.074] },
+    },
     glass: [{ match: /^Glass$/, tint: '#11161a', opacity: 0.4 }],
     paint: {
       match: /^Paint 1 /,

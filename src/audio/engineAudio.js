@@ -153,10 +153,19 @@ export class EngineAudio {
       this.guardIn.gain.value = 1 / GUARD_RANGE;
       this.out = c.createWaveShaper(); // the last node: checks tap the sound here
       this.out.curve = guardCurve();
-      this.master.connect(this.limiter).connect(this.guardIn).connect(this.out).connect(c.destination);
+      // the cabin: from the driver's seat the body takes the top off the engine and the exhaust
+      this.cabin = c.createBiquadFilter();
+      this.cabin.type = 'lowpass';
+      this.cabin.frequency.value = 20000;
+      this.cabin.Q.value = 0.5;
+      this.popCabin = c.createBiquadFilter();
+      this.popCabin.type = 'lowpass';
+      this.popCabin.frequency.value = 20000;
+      this.popCabin.Q.value = 0.5;
+      this.master.connect(this.cabin).connect(this.limiter).connect(this.guardIn).connect(this.out).connect(c.destination);
       this.popBus = c.createGain(); // follows the volume, like the master
       this.popBus.gain.value = (this.muted ? 0 : this.volume) * POP_MAKEUP;
-      this.popBus.connect(this.guardIn);
+      this.popBus.connect(this.popCabin).connect(this.guardIn);
 
       // One-layer sets run through a low-pass that opens with the throttle.
       this.loopBus = c.createGain();
@@ -213,6 +222,16 @@ export class EngineAudio {
 
   get ready() {
     return !!(this.ctx && this.sounds);
+  }
+
+  /** 0: outside the car, 1: in the driver's seat (the engine heard through the body). */
+  setCabin(amount) {
+    if (!this.ctx || this._cabinWas === amount) return;
+    this._cabinWas = amount;
+    const f = amount ? 2300 : 20000;
+    const now = this.ctx.currentTime;
+    this.cabin.frequency.setTargetAtTime(f, now, 0.08);
+    this.popCabin.frequency.setTargetAtTime(amount ? 1800 : 20000, now, 0.08);
   }
 
   setVolume(v) {

@@ -3,6 +3,8 @@
 // top of the show floor's drivetrain, the car on the street, the camera behind it, the map.
 import { AgXToneMapping, MathUtils, Scene, Vector3, WebGLRenderTarget } from 'three';
 import { createPost } from './post.js';
+import { Cockpit } from '../scene/cockpit.js';
+import { RoadAudio } from '../audio/roadAudio.js';
 import { assetUrl } from '../assetUrl.js';
 import { loadCity } from './cityData.js';
 import { buildCity, VIEW_LAYER } from './city.js';
@@ -16,6 +18,7 @@ const EXPOSURE = 0.6;
 // Camera places. Distances in metres on top of the car's own half length and height.
 const VIEWS = [
   { id: 'chase', name: 'Ortdan', back: 4.4, up: 0.72, ahead: 3, lookUp: 0.95, fov: 52, follow: 5.5 },
+  { id: 'cabin', name: 'Salon', cabin: true, fov: 64 },
   { id: 'close', name: 'Yaqin', back: 2.5, up: 0.06, ahead: 4, lookUp: 0.8, fov: 60, follow: 8 },
   { id: 'hood', name: 'Kapot', mount: true, fov: 68 },
   { id: 'high', name: 'Tepadan', back: 9.5, up: 5, ahead: 2, lookUp: 0.6, fov: 46, follow: 4 },
@@ -47,6 +50,9 @@ export class Ride {
     this._mapClock = 0;
     this._lastRoad = null;
     this._focus = new Vector3();
+    this._eye = new Vector3();
+    this._look = new Vector3();
+    this.cockpit = null;
     this._saved = null;
     this._drag = null;
     // frame-time watch: the picture's pixel density follows what the graphics can carry
@@ -168,6 +174,7 @@ export class Ride {
     stage.ride = this;
     if (mapCanvas && (!this.minimap || this.minimap.canvas !== mapCanvas)) this.minimap = new Minimap(mapCanvas, this.data, this.regions);
     this.vehicle.setCar(stage.car);
+    this._cockpitFor(stage.car);
     const s = this.data.spawn;
     this.reverse = false;
     this.input.steer = this.input.gas = this.input.brake = 0;
@@ -203,6 +210,9 @@ export class Ride {
     }
     app.throttleTarget = 0;
     this.reverse = false;
+    this.cockpit?.dispose();
+    this.cockpit = null;
+    this.road?.silence();
     city.group.removeFromParent();
     scene.background = s.background;
     scene.backgroundBlurriness = s.backgroundBlurriness;
@@ -348,6 +358,26 @@ export class Ride {
     this._govern();
     this._warmStep();
     this._applyPose();
+    if (this.cockpit?.car !== this.stage.car) this._cockpitFor(this.stage.car);
+    const sim = this.app.sim;
+    this.cockpit?.update(dt, {
+      rpm: sim?.rpm ?? 0,
+      kmh: Math.abs(sim?.speed ?? 0) * 3.6,
+      steer: this.vehicle.steer,
+      gear: this.reverse ? 'R' : (sim?.gear ?? 0),
+      running: sim?.state === 'running',
+    });
+    // the tyres, the wind, the cabin
+    if (this.app.audio?.ctx) {
+      this.road ??= new RoadAudio(this.app.audio);
+      this.road.update(dt, {
+        kmh: Math.abs(sim?.speed ?? 0) * 3.6,
+        lateralG: this.vehicle.lateral,
+        brake: this.reverse ? this.input.gas : this.input.brake,
+        bump: this.vehicle.bump,
+        cabin: !!VIEWS[this.view].cabin,
+      });
+    }
     this._camera(dt, false);
     this._light();
     this._whereClock -= dt;
@@ -423,6 +453,13 @@ export class Ride {
     this.stage.invalidate();
   }
 
+  /** The live steering wheel, needles and screens of the car now on the street. */
+  _cockpitFor(car) {
+    this.cockpit?.dispose();
+    this.cockpit = car ? new Cockpit(car, this.app.config) : null;
+    this.cockpit?.start();
+  }
+
   _camera(dt, snap) {
     const { stage, vehicle } = this;
     const camera = stage.camera;
@@ -438,7 +475,27 @@ export class Ride {
       if (this._orbitHold <= 0) this._orbit = MathUtils.damp(this._orbit, 0, 3, dt);
     }
     let fov = view.fov + (stage.reducedMotion ? 0 : fast * 8);
-    if (view.mount) {
+    // in the driver's seat the windscreen pillar is a hand away: a near plane of 3 cm
+    const near = view.cabin ? 0.03 : 0.3;
+    if (camera.near !== near) {
+      camera.near = near;
+      camera.far = view.cabin ? 1600 : 3200;
+      camera.updateProjectionMatrix();
+    }
+    if (view.cabin && this.cockpit?.eye) {
+      fov = view.fov + (stage.reducedMotion ? 0 : fast * 4);
+      const e = this._eye.copy(this.cockpit.eye);
+      // the head gives a little to the forces: sideways in a bend, back under the throttle
+      e.x -= MathUtils.clamp(vehicle.lateral, -1.3, 1.3) * 0.028;
+      e.z -= MathUtils.clamp((this.app.sim?.accel ?? 0) / 9.81, -1, 1) * 0.022;
+      car.root.updateMatrixWorld();
+      camera.position.copy(e);
+      car.root.localToWorld(camera.position);
+      // eyes on the road, ten metres ahead and a little down; a drag looks round
+      this._look.set(e.x + Math.sin(this._orbit) * 10, e.y - 0.85, e.z + Math.cos(this._orbit) * 10);
+      car.root.localToWorld(this._look);
+      camera.lookAt(this._look);
+    } else if (view.mount) {
       const y = car.size.y * 0.8;
       const yaw = vehicle.heading + this._orbit;
       camera.position.set(vehicle.x + fx * car.size.z * 0.1, y, vehicle.z + fz * car.size.z * 0.1);

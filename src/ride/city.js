@@ -77,7 +77,7 @@ const CITY_WALL = new Color('#b89a6c');
 const WHITE = new Color('#ffffff');
 // real asphalt, a shade apart by the class of road (fresh on the main streets, bleached in the lanes)
 const ASPHALT_TINT = [new Color(0.4, 0.41, 0.44), new Color(0.43, 0.44, 0.47), new Color(0.47, 0.48, 0.51), new Color(0.56, 0.57, 0.58), new Color(0.64, 0.63, 0.61)];
-const GREEN = { [AREA.park]: new Color('#ffffff'), [AREA.wood]: new Color('#b9c79a'), [AREA.pitch]: new Color('#d8f0b0'), [AREA.grave]: new Color('#e6e0c0') };
+const GREEN = { [AREA.park]: new Color('#b6e08a'), [AREA.wood]: new Color('#b9c79a'), [AREA.pitch]: new Color('#d8f0b0'), [AREA.grave]: new Color('#e6e0c0') };
 const PAINT = new Color('#ecebe4');
 // courtyard walls: whitewash, cream, clay, bare render; and the painted steel of their gates
 const YARD_WALL = colors(['#efe9dc', '#e4d8c0', '#d9c8a8', '#c9b796', '#e8e2d6', '#cfc9be', '#dfd0b2', '#f3efe6']);
@@ -91,11 +91,15 @@ const ROOF_METAL = colors(['#5d8a64', '#4f7f5c', '#4f7097', '#5b7ea3', '#8e5442'
 const GAS = new Color('#e3b51f');
 const BALCONY = colors(['#ece9e2', '#d8dfe7', '#d3dccf', '#e8dfcf', '#cbd5df', '#f2f0ea', '#e3d2bd']);
 const BALCONY_GLASS = new Color('#3b4a55');
-const VERGE = new Color('#b6c08a'); // the dry grass of the street verges
+const VERGE = new Color('#b4d488'); // the watered grass of the street verges
 // the painted street fence: ochre panels, white pilasters and coping, a dark red plinth
 const FENCE_BODY = colors(['#e8cf86', '#e4c97e', '#ecd593', '#dfc67f']);
 const FENCE_WHITE = new Color('#f3f1ea');
 const FENCE_PLINTH = new Color('#7c3428');
+// the university's white stone and its grey roof
+const NEO_WHITE = new Color('#f3efe5');
+const NEO_ROOF = new Color('#9aa1a7');
+const NEO_BRONZE = new Color('#a8854f');
 
 /**
  * An upright slab from a to b (a wall, a gate, a canopy): both faces and the top, and the
@@ -169,6 +173,27 @@ float gNoise( vec2 p ) {
       .replace('#include <map_fragment>', `#include <map_fragment>\n${body}`);
   };
   mat.customProgramCacheKey = () => key;
+}
+
+/** A round column from y0 to y1 with a square base and capital. */
+function column(batch, x, z, y0, y1, r, col) {
+  const sides = 14;
+  const base = batch.vertexCount;
+  for (let k = 0; k <= sides; k++) {
+    const a = (k / sides) * Math.PI * 2;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    batch.v(x + c * r, y0 + 0.5, z + s * r, c, 0, s, 0, 0, col);
+    batch.v(x + c * r * 0.88, y1 - 0.5, z + s * r * 0.88, c, 0, s, 0, 0, col);
+  }
+  for (let k = 0; k < sides; k++) {
+    const i = base + k * 2;
+    triFacing(batch, i, i + 2, i + 3, Math.cos(((k + 0.5) / sides) * Math.PI * 2), 0, Math.sin(((k + 0.5) / sides) * Math.PI * 2));
+    triFacing(batch, i, i + 3, i + 1, Math.cos(((k + 0.5) / sides) * Math.PI * 2), 0, Math.sin(((k + 0.5) / sides) * Math.PI * 2));
+  }
+  const q = r * 1.3;
+  slab(batch, x - q, z, x + q, z, y0, y0 + 0.5, q * 2, col); // base
+  slab(batch, x - q, z, x + q, z, y1 - 0.5, y1, q * 2, col, { under: true }); // capital
 }
 
 /** A square bar between two points (a pipe, a bracket): four sides, half width r. */
@@ -472,6 +497,7 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
   const LAYERS = {
     green: { mat: layer(1, { ...S.grass, vertexColors: true, roughness: 0.97 }), order: 1, colors: true },
     water: { mat: layer(2, { color: '#3c6c78', roughness: 0.07 }), order: 2 },
+    flowers: { mat: layer(2, { map: T.flowers, roughness: 0.85 }), order: 2 },
     plaza: { mat: layer(3, { ...S.plaza, roughness: 0.86 }), order: 3 },
     paving: { mat: layer(4, { ...S.pavers, roughness: 0.9 }), order: 4 },
     verge: { mat: layer(5, { ...S.grass, vertexColors: true, roughness: 0.97 }), order: 5, colors: true },
@@ -508,11 +534,13 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     house: wallMat(T.house),
     block: wallMat(T.block),
     houseBrick: wallMat(T.houseBrick),
+    neo: wallMat(T.neo),
     blockBrick: wallMat(T.blockBrick),
     roof: own(new MeshStandardMaterial({ vertexColors: true, roughness: 0.74 })),
     hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.52 })),
     yard: own(new MeshStandardMaterial({ map: T.plaster, normalMap: S.wall.normalMap, vertexColors: true, roughness: 0.95 })),
     yardBrick: own(new MeshStandardMaterial({ ...S.brick, vertexColors: true, roughness: 0.92 })),
+    jets: own(new MeshBasicMaterial({ color: '#f2f8fc', transparent: true, opacity: 0.38, depthWrite: false })),
     kerbStone: own(new MeshStandardMaterial({ map: T.kerbStripe, roughness: 0.78 })),
     gate: own(new MeshStandardMaterial({ map: T.gate, vertexColors: true, roughness: 0.5, metalness: 0.35 })),
   };
@@ -844,6 +872,186 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     }
   }
 
+  /**
+   * A Soviet neoclassical front, as the main building of Samarkand State University: the facade
+   * sheet (textures.js) round the walls, a white cornice and band standing out of them, a flat
+   * grey roof, and on the longest front (50 m or more) a portico: the ground floor brought
+   * forward as a podium, six white columns through the two upper storeys, an entablature and a
+   * pediment with a bronze emblem.
+   */
+  function neoclassical(B, bd) {
+    const ring = bd.outer;
+    const n = ring.length / 2;
+    const h = bd.h;
+    const sign = ringArea(ring) > 0 ? 1 : -1;
+    let longest = -1;
+    let longLen = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const len = Math.hypot(ring[j * 2] - ring[i * 2], ring[j * 2 + 1] - ring[i * 2 + 1]);
+      if (len > longLen) {
+        longLen = len;
+        longest = i;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = ring[i * 2];
+      const az = ring[i * 2 + 1];
+      const bx = ring[j * 2];
+      const bz = ring[j * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      const nx = uz * sign;
+      const nz = -ux * sign;
+      const at = (t, d) => [ax + ux * t + nx * d, az + uz * t + nz * d];
+      const w = B.neo;
+      const base = w.vertexCount;
+      const u1 = Math.max(0.3, len / 4.2);
+      w.v(ax, 0, az, nx, 0, nz, 0, 0, WHITE);
+      w.v(bx, 0, bz, nx, 0, nz, u1, 0, WHITE);
+      w.v(bx, h, bz, nx, 0, nz, u1, 1, WHITE);
+      w.v(ax, h, az, nx, 0, nz, 0, 1, WHITE);
+      if (sign > 0) w.quad(base, base + 3, base + 2, base + 1);
+      else w.quad(base, base + 1, base + 2, base + 3);
+      // the cornice (0.65 m out) and the band over the ground floor, run on past the corners
+      const [c0x, c0z] = at(-0.65, 0.3);
+      const [c1x, c1z] = at(len + 0.65, 0.3);
+      slab(B.yard, c0x, c0z, c1x, c1z, h - 0.42, h + 0.12, 0.7, NEO_WHITE, { under: true });
+      const [b0x, b0z] = at(-0.12, 0.06);
+      const [b1x, b1z] = at(len + 0.12, 0.06);
+      slab(B.yard, b0x, b0z, b1x, b1z, 4.6, 5.0, 0.22, NEO_WHITE, { under: true });
+      if (i !== longest || longLen < 50) continue;
+      // the portico, in the middle of the longest front
+      const mid = len / 2;
+      const span = Math.min(17, len * 0.28);
+      const out = 3.5;
+      const [p0x, p0z] = at(mid - span / 2 - 1.4, out / 2);
+      const [p1x, p1z] = at(mid + span / 2 + 1.4, out / 2);
+      slab(B.neo, p0x, p0z, p1x, p1z, 0, 4.6, out, WHITE, { uv: [0, (span + 2.8) / 4.2, 0, 4.6 / 15] });
+      for (let k = 0; k < 6; k++) {
+        const [cx, cz] = at(mid - span / 2 + (k * span) / 5, out - 0.75);
+        column(B.roof, cx, cz, 4.6, h - 1.55, 0.42, NEO_WHITE);
+      }
+      const [e0x, e0z] = at(mid - span / 2 - 1.2, out / 2);
+      const [e1x, e1z] = at(mid + span / 2 + 1.2, out / 2);
+      slab(B.yard, e0x, e0z, e1x, e1z, h - 1.55, h - 0.1, out + 0.1, NEO_WHITE, { under: true });
+      // the pediment: a triangle on the entablature, its two roof slopes
+      const y0 = h - 0.1;
+      const top = h + 2.7;
+      const L = at(mid - span / 2 - 1.2, out + 0.05);
+      const R = at(mid + span / 2 + 1.2, out + 0.05);
+      const M = at(mid, out + 0.05);
+      const Lb = at(mid - span / 2 - 1.2, 0);
+      const Rb = at(mid + span / 2 + 1.2, 0);
+      const Mb = at(mid, 0);
+      const y = B.yard;
+      let v0 = y.vertexCount;
+      y.v(L[0], y0, L[1], nx, 0, nz, 0, 0, NEO_WHITE);
+      y.v(R[0], y0, R[1], nx, 0, nz, 1, 0, NEO_WHITE);
+      y.v(M[0], top, M[1], nx, 0, nz, 0.5, 0.5, NEO_WHITE);
+      triFacing(y, v0, v0 + 1, v0 + 2, nx, 0, nz);
+      for (const [p, q] of [[L, Lb], [R, Rb]]) {
+        v0 = y.vertexCount;
+        y.v(p[0], y0 - 0.05, p[1], 0, 1, 0, 0, 0, NEO_ROOF);
+        y.v(q[0], y0 - 0.05, q[1], 0, 1, 0, 0, 1, NEO_ROOF);
+        y.v(Mb[0], top + 0.05, Mb[1], 0, 1, 0, 1, 1, NEO_ROOF);
+        y.v(M[0], top + 0.05, M[1], 0, 1, 0, 1, 0, NEO_ROOF);
+        // the slope's normal: up and out over its own side
+        const sl = Math.hypot(M[0] - p[0], M[1] - p[1]) || 1;
+        const sideX = (p[0] - M[0]) / sl;
+        const sideZ = (p[1] - M[1]) / sl;
+        const ny = 0.82;
+        triFacing(y, v0, v0 + 1, v0 + 2, sideX * 0.57, ny, sideZ * 0.57);
+        triFacing(y, v0, v0 + 2, v0 + 3, sideX * 0.57, ny, sideZ * 0.57);
+      }
+      // the emblem in the tympanum
+      const E = at(mid, out + 0.12);
+      column(B.roof, E[0], E[1], y0 + 0.5, y0 + 2.0, 0.65, NEO_BRONZE);
+    }
+    polygon(B.roof, ring, bd.holes, h + 0.1, 1, NEO_ROOF);
+  }
+
+  /**
+   * Flowerbeds round the edge of a park, a few metres in from it, as the city plants them along
+   * its lawns: pansies and petunias in yellow, purple, white and red.
+   */
+  function flowerbeds(batch, ring) {
+    const n = ring.length / 2;
+    const sign = ringArea(ring) > 0 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = ring[i * 2];
+      const az = ring[i * 2 + 1];
+      const len = Math.hypot(ring[j * 2] - ax, ring[j * 2 + 1] - az);
+      if (len < 14) continue;
+      const ux = (ring[j * 2] - ax) / len;
+      const uz = (ring[j * 2 + 1] - az) / len;
+      // inwards: against the outward normal of the ring
+      const nx = -uz * sign;
+      const nz = ux * sign;
+      const P = (t, d) => [ax + ux * t + nx * d, az + uz * t + nz * d];
+      const pts = [P(4, 2.2), P(len - 4, 2.2), P(len - 4, 4.0), P(4, 4.0)];
+      if (pts.some(([x, z]) => inScan(x, z))) continue;
+      const base = batch.vertexCount;
+      for (const [x, z] of pts) batch.v(x, 0, z, 0, 1, 0, x / 1.6, z / 1.6);
+      batch.triUp(base, base + 1, base + 2);
+      batch.triUp(base, base + 2, base + 3);
+    }
+  }
+
+  /**
+   * A fountain: its water, a stone rim half a metre high, and jets rising in a ring.
+   */
+  function fountain(L, B, ring) {
+    polygon(L.water, ring, [], 0, 1);
+    const n = ring.length / 2;
+    let cx = 0;
+    let cz = 0;
+    let perimeter = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      cx += ring[i * 2] / n;
+      cz += ring[i * 2 + 1] / n;
+      perimeter += Math.hypot(ring[j * 2] - ring[i * 2], ring[j * 2 + 1] - ring[i * 2 + 1]);
+      slab(B.yard, ring[i * 2], ring[i * 2 + 1], ring[j * 2], ring[j * 2 + 1], 0, 0.5, 0.45, NEO_WHITE);
+    }
+    const jets = Math.max(3, Math.min(16, Math.round(perimeter / 4.5)));
+    for (let k = 0; k < jets; k++) {
+      const i = Math.floor((k / jets) * n);
+      const x = cx + (ring[i * 2] - cx) * 0.62;
+      const z = cz + (ring[i * 2 + 1] - cz) * 0.62;
+      const tall = 1.6 + ((k * 7) % 5) * 0.18;
+      jet(B.jets, x, z, tall);
+    }
+    jet(B.jets, cx, cz, 3.2, 0.2);
+  }
+
+  /** A water jet: a slim rising column and the spray falling round its top. */
+  function jet(batch, x, z, tall, r0 = 0.06) {
+    const sides = 8;
+    const ring = (y, r) => Array.from({ length: sides + 1 }, (_, k) => {
+      const a = (k / sides) * Math.PI * 2;
+      return [x + Math.cos(a) * r, y, z + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+    });
+    const band = (lo, hi) => {
+      const base = batch.vertexCount;
+      for (let k = 0; k <= sides; k++) {
+        batch.v(lo[k][0], lo[k][1], lo[k][2], lo[k][3], 0, lo[k][4], 0, 0, WHITE);
+        batch.v(hi[k][0], hi[k][1], hi[k][2], hi[k][3], 0, hi[k][4], 0, 0, WHITE);
+      }
+      for (let k = 0; k < sides; k++) {
+        const i = base + k * 2;
+        batch.i.push(i, i + 2, i + 1, i + 1, i + 2, i + 3, i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      }
+    };
+    band(ring(0.3, r0), ring(tall, r0 * 0.5));
+    band(ring(tall * 0.8, r0 * 1.2), ring(tall, r0 * 2.6));
+    band(ring(tall, r0 * 2.6), ring(tall * 0.45, r0 * 4.5));
+  }
+
   function buildCell(cell) {
     const job = cellJob(cell);
     while (!job.next().done);
@@ -861,13 +1069,17 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     const meshes = [];
     const L = {};
     for (const [name, def] of Object.entries(LAYERS)) L[name] = new Batch(!!def.colors);
-    const B = { house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), kerbStone: new Batch(true), gate: new Batch(true) };
+    const B = { jets: new Batch(true), neo: new Batch(true), house: new Batch(true), block: new Batch(true), houseBrick: new Batch(true), blockBrick: new Batch(true), roof: new Batch(true), hip: new Batch(true), yard: new Batch(true), yardBrick: new Batch(true), kerbStone: new Batch(true), gate: new Batch(true) };
 
     for (const a of cell.areas) {
       if (a.kind === AREA.water) polygon(L.water, a.ring, [], 0, 1);
       else if (a.kind === AREA.plaza) polygon(L.plaza, a.ring, [], 0, 3);
       else if (a.kind === AREA.parking) polygon(L.lane, a.ring, [], 0, 5, ASPHALT_TINT[4]);
-      else polygon(L.green, a.ring, [], 0, 4, GREEN[a.kind] ?? WHITE);
+      else if (a.kind === AREA.fountain) fountain(L, B, a.ring);
+      else {
+        polygon(L.green, a.ring, [], 0, 4, GREEN[a.kind] ?? WHITE);
+        if (a.kind === AREA.park) flowerbeds(L.flowers, a.ring);
+      }
     }
     for (const s of cell.streams) ribbon(L.water, s.pts, s.width / 2, 0, 1);
     for (const node of cell.nodes) {
@@ -949,6 +1161,10 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     yield;
     for (const bd of cell.buildings) {
       if (++step % 30 === 0) yield;
+      if (bd.neo) {
+        neoclassical(B, bd);
+        continue;
+      }
       const homely = bd.kind === BUILDING.house || bd.kind === BUILDING.shed;
       // fired yellow brick for half the houses and many blocks; the rest plastered and painted
       const brick = rnd(bd.seed, 9) < (bd.kind === BUILDING.house ? 0.55 : bd.kind === BUILDING.block ? 0.45 : bd.kind === BUILDING.civic ? 0.3 : 0);
@@ -1009,7 +1225,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
     // The sun's shadow: the same solids as bare positions, cut into squares of 100 m and seen
     // only by the shadow camera, which then draws the few squares round the car instead of the
     // whole 400 m square.
-    meshes.push(...shadowCasters(cell, Object.values(B)));
+    meshes.push(...shadowCasters(cell, Object.values(B).filter((b) => b !== B.jets))); // water casts no shadow
     yield;
 
     // trees: three shapes, each at three levels of detail, plus the near ones' shadows. Each

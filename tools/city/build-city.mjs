@@ -267,6 +267,10 @@ function heightOf(t, kind, area, id) {
 }
 
 const buildings = []; // { id, kind, h, outer, holes, name, hasParts }
+// Buildings drawn in their own style, matched against photographs (see README): the main
+// building of Samarkand State University on Universitet bulvari, a Soviet neoclassical front
+// with a portico; the map has it as two outlines with no height.
+const NEOCLASSICAL = new Map([[779926476, 15], [779926475, 15]]);
 const parts = []; // { id, h, minH, outer, holes, name }
 for (const e of elements) {
   const t = e.tags;
@@ -282,7 +286,7 @@ for (const e of elements) {
       const area = Math.abs(ringArea(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
       if (area < 6) continue;
       const kind = kindOf(t, area, metres(t['building:levels']) || 0);
-      buildings.push({ id: e.id, kind, h: heightOf(t, kind, area, e.id), outer: p.outer, holes: p.holes, name: nameOf(t), area });
+      buildings.push({ id: e.id, kind, h: NEOCLASSICAL.get(e.id) ?? heightOf(t, kind, area, e.id), outer: p.outer, holes: p.holes, name: nameOf(t), area, neo: NEOCLASSICAL.has(e.id) });
     }
   }
 }
@@ -437,13 +441,14 @@ function cleanLine(pts) {
 }
 
 // --- areas: green, water, squares, car parks ---------------------------------------------------
-const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6 };
+const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6, fountain: 7 };
 const areas = [...plazas];
 for (const e of elements) {
   const t = e.tags;
   if (!t || (e.type !== 'way' && e.type !== 'relation') || t.building || t['building:part']) continue;
   let kind = -1;
-  if (/^(park|garden)$/.test(t.leisure) || /^(grass|village_green|recreation_ground|meadow|flowerbed)$/.test(t.landuse) || t.natural === 'grassland') kind = AREA.park;
+  if (t.amenity === 'fountain') kind = AREA.fountain;
+  else if (/^(park|garden)$/.test(t.leisure) || /^(grass|village_green|recreation_ground|meadow|flowerbed)$/.test(t.landuse) || t.natural === 'grassland') kind = AREA.park;
   else if (t.natural === 'wood' || t.landuse === 'forest' || t.natural === 'scrub') kind = AREA.wood;
   else if (t.natural === 'water' || t.leisure === 'swimming_pool' || t.landuse === 'basin' || t.amenity === 'fountain') kind = AREA.water;
   else if (t.place === 'square') kind = AREA.plaza;
@@ -571,7 +576,7 @@ for (const r of roads) {
 for (const a of areas) {
   if (a.kind !== AREA.park && a.kind !== AREA.wood && a.kind !== AREA.grave) continue;
   const b = bbox(a.ring);
-  const per = a.kind === AREA.wood ? 55 : a.kind === AREA.grave ? 220 : 85; // m2 per tree
+  const per = a.kind === AREA.wood ? 55 : a.kind === AREA.grave ? 220 : 210; // m2 per tree
   const want = Math.min(900, Math.round(Math.abs(ringArea(a.ring)) / per));
   let seed = Math.round(Math.abs(a.ring[0][0] * 31 + a.ring[0][1] * 17));
   for (let k = 0, tries = 0; k < want && tries < want * 6; tries++) {
@@ -788,7 +793,7 @@ const out = {
   // [kind, height dm, seed, hasParts, holes, ring...]
   buildings: buildings
     .filter((b) => inBounds(...centroid(b.outer), -150))
-    .map((b) => [b.kind, dm(b.h), b.id % 65536, b.hasParts ? 1 : 0, ...packPoly(b, 0.25)]),
+    .map((b) => [b.kind, dm(b.h), b.id % 65536, (b.hasParts ? 1 : 0) | (b.neo ? 2 : 0), ...packPoly(b, 0.25)]),
   // [kind, shape, height dm, min height dm, portal face + 1, holes, ring...]
   parts: keptParts.map((p) => [p.kind, p.shape || 0, dm(p.h), dm(p.minH), p.portal || 0, ...packPoly(p, 0.12)]),
   // [x, z, radius, base height, top height, ribbed] in dm

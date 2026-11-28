@@ -118,7 +118,7 @@ export class Minimap {
     };
     for (const i of this._near(this.areaCells, x, z, reach)) {
       const a = this.areas[i];
-      c.fillStyle = a.kind === AREA.water ? '#1f4252' : a.kind === AREA.plaza || a.kind === AREA.parking ? '#33312d' : '#22361f';
+      c.fillStyle = a.kind === AREA.water || a.kind === AREA.fountain ? '#1f4252' : a.kind === AREA.plaza || a.kind === AREA.parking ? '#33312d' : '#22361f';
       path(a.ring, true);
       c.fill();
     }

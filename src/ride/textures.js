@@ -320,6 +320,100 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
     T.plaster = texture(cv, opt);
   }
 
+  // --- Soviet neoclassical front (the main building of Samarkand State University), one bay of
+  // 4.2 m by the whole 15 m height: a rusticated terracotta ground floor, a white band, two cream
+  // storeys of tall windows between white pilasters, a white entablature. Read from a photograph.
+  {
+    const W = 256;
+    const H = 1024;
+    const [cv, x] = canvas(W, H);
+    const [rc, rx] = canvas(W, H);
+    const [nc, nx] = canvas(W, H);
+    const py = (m) => H - (m / 15) * H; // metres up the wall to pixels down the picture
+    const px = (m) => (m / 4.2) * W;
+    const box = (m0, m1, y0, y1, colour, mark) => {
+      x.fillStyle = colour;
+      x.fillRect(px(m0), py(y1), px(m1) - px(m0), py(y0) - py(y1));
+      if (mark) {
+        rx.fillStyle = mark;
+        rx.fillRect(px(m0), py(y1), px(m1) - px(m0), py(y0) - py(y1));
+      }
+    };
+    rx.fillStyle = 'rgb(0,225,0)';
+    rx.fillRect(0, 0, W, H);
+    nx.fillStyle = 'rgb(128,128,255)';
+    nx.fillRect(0, 0, W, H);
+    if (plaster) {
+      x.drawImage(plaster, 0, 0, W, H);
+      x.globalAlpha = 0.82;
+    }
+    box(0, 4.2, 0, 4.6, '#d48c5c'); // ground floor
+    box(0, 4.2, 0, 0.6, '#9c5a3c'); // plinth
+    box(0, 4.2, 5.0, 13.4, '#ead39a'); // upper storeys
+    box(0, 4.2, 4.6, 5.0, '#f1ede2'); // band
+    box(0, 4.2, 13.4, 15, '#f2eee4'); // entablature
+    x.globalAlpha = 1;
+    grain(x, W, H, 2600, ['#c9b58a', '#fff8e6', '#b98a62'], [1, 2], [0.04, 0.12]);
+    // rustication: grooves every half metre on the ground floor
+    for (let m = 1.1; m < 4.5; m += 0.5) box(0, 4.2, m, m + 0.05, 'rgba(90,50,30,0.45)');
+    box(0, 4.2, 13.95, 14.05, 'rgba(120,110,90,0.35)'); // a line in the entablature
+    box(0, 4.2, 4.6, 4.66, 'rgba(90,80,60,0.4)');
+    // white pilasters at the bay's edges (half of one each side)
+    box(0, 0.24, 5.0, 13.4, '#f4f1e8');
+    box(3.96, 4.2, 5.0, 13.4, '#f4f1e8');
+    box(0.24, 0.3, 5.0, 13.4, 'rgba(80,70,50,0.25)');
+    box(3.9, 3.96, 5.0, 13.4, 'rgba(80,70,50,0.18)');
+    const GLASS = 'rgb(0,22,232)';
+    const FRAME = 'rgb(0,150,0)';
+    const window_ = (cx, w, y0, y1) => {
+      box(cx - w / 2 - 0.16, cx + w / 2 + 0.16, y0 - 0.14, y1 + 0.18, '#f4f1e8', FRAME); // surround
+      box(cx - w / 2, cx + w / 2, y0, y1, '#3c4a55', GLASS);
+      const g = x.createLinearGradient(0, py(y1), 0, py(y0));
+      g.addColorStop(0, 'rgba(160,185,205,0.55)');
+      g.addColorStop(1, 'rgba(40,52,62,0.2)');
+      x.fillStyle = g;
+      x.fillRect(px(cx - w / 2), py(y1), px(w) , py(y0) - py(y1));
+      box(cx - 0.03, cx + 0.03, y0, y1, '#eef0ee', FRAME); // mullion
+      box(cx - w / 2, cx + w / 2, y1 - (y1 - y0) * 0.3, y1 - (y1 - y0) * 0.3 + 0.06, '#eef0ee', FRAME); // transom
+      box(cx - w / 2 - 0.25, cx + w / 2 + 0.25, y0 - 0.22, y0 - 0.12, '#e9e4d6'); // sill
+      box(cx - w / 2 - 0.25, cx + w / 2 + 0.25, y0 - 0.3, y0 - 0.22, 'rgba(60,50,40,0.35)');
+    };
+    window_(2.1, 1.5, 1.5, 3.7);
+    window_(2.1, 1.6, 5.9, 8.8);
+    window_(2.1, 1.6, 9.9, 12.6);
+    // rain streaks
+    for (let i = 0; i < 10; i++) {
+      const g = x.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, 'rgba(90,80,60,0)');
+      g.addColorStop(0.5, 'rgba(90,80,60,0.06)');
+      g.addColorStop(1, 'rgba(90,80,60,0)');
+      x.fillStyle = g;
+      x.fillRect(rand() * W, 0, 3 + rand() * 8, H);
+    }
+    T.neo = { map: texture(cv, opt), rough: texture(rc, { srgb: false, anisotropy }), normal: texture(nc, { srgb: false, anisotropy }) };
+  }
+
+  // --- a flowerbed seen from a few metres: dense small blooms over dark leaves (1.6 m a tile)
+  {
+    const [cv, x] = canvas(256, 256);
+    x.fillStyle = '#2f4a22';
+    x.fillRect(0, 0, 256, 256);
+    grain(x, 256, 256, 2600, ['#3f6a2c', '#24391a', '#4d7a33'], [2, 4], [0.4, 0.8]);
+    const blooms = ['#f2d22e', '#f5e04a', '#6a3fa0', '#8a55c4', '#f4f1ea', '#e8e3d6', '#d8352a', '#ef7b2a'];
+    for (let i = 0; i < 1500; i++) {
+      x.fillStyle = blooms[Math.floor(rand() * blooms.length)];
+      const r = 2 + rand() * 3.5;
+      const bx = rand() * 256;
+      const by = rand() * 256;
+      for (const [dx, dy] of [[0, 0], [256, 0], [0, 256], [256, 256], [-256, 0], [0, -256]]) {
+        x.beginPath();
+        x.arc(bx + dx, by + dy, r, 0, Math.PI * 2);
+        x.fill();
+      }
+    }
+    T.flowers = texture(cv, opt);
+  }
+
   // --- the kerb's paint: a metre white, a metre black (u runs two metres a repeat)
   {
     const [cv, x] = canvas(64, 16);
