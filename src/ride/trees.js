@@ -14,7 +14,7 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
 } from 'three';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 
 // One texture (512 x 512): the cluster of leaves, and in one corner a few opaque white texels
 // that the trunk takes (its bark and limewash colours are vertex colours). Nothing else shares
@@ -76,7 +76,7 @@ function seeded(seed) {
 }
 
 async function makeAtlas(anisotropy) {
-  const leaves = await new ImageLoader().loadAsync(assetUrl('city/tex/leaves.webp'));
+  const leaves = await withRetry(() => new ImageLoader().loadAsync(assetUrl('city/tex/leaves.webp')));
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;

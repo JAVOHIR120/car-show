@@ -1,6 +1,8 @@
 // Reads the city file made by tools/city/build-city.mjs (real Samarkand from OpenStreetMap).
 // Everything in it is integer decimetres; here it becomes metres. Axes: +X east, +Z south.
 
+import { fetchAsset } from '../assetUrl.js';
+
 const M = 0.1;
 
 /** A ring or a line: [n, x0, z0, dx, dz, ...] starting at `at`. Returns flat x,z pairs. */
@@ -39,8 +41,7 @@ export const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5
 export const SHAPE = { box: 0, drum: 1, minaret: 2 };
 
 export async function loadCity(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`city ${url}: HTTP ${res.status}`);
+  const res = await fetchAsset(url);
   const raw = await res.json();
   const [minX, minZ, maxX, maxZ] = raw.bounds.map((v) => v * M);
   return {

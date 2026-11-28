@@ -2,7 +2,7 @@
 // asphalt, pavers, square stone, sandy ground, grass, plaster, yellow brick, profiled roof sheet.
 // Each is one repeating tile.
 import { NoColorSpace, RepeatWrapping, SRGBColorSpace, TextureLoader } from 'three';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 
 const FILES = {
   asphalt: { map: 'asphalt_d', normalMap: 'asphalt_n' },
@@ -26,7 +26,7 @@ export async function loadSurfaces(anisotropy = 8) {
     out[name] = {};
     for (const [slot, file] of Object.entries(maps)) {
       jobs.push(
-        loader.loadAsync(assetUrl(`city/tex/${file}.webp`)).then((t) => {
+        withRetry(() => loader.loadAsync(assetUrl(`city/tex/${file}.webp`))).then((t) => {
           t.wrapS = t.wrapT = RepeatWrapping;
           t.anisotropy = anisotropy;
           t.colorSpace = slot === 'map' ? SRGBColorSpace : NoColorSpace;

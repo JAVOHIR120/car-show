@@ -35,7 +35,7 @@ import {
 } from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 import { clampHalfFloatPeaks } from '../scene/environment.js';
 import { makeTextures } from './textures.js';
 import { loadSurfaces, disposeSurfaces } from './materials.js';
@@ -397,7 +397,7 @@ function lampGeometry() {
 /** The photographed sky: the picture behind everything, and (sun taken out) the light. */
 async function loadSky(renderer, quality) {
   const url = assetUrl(`hdri/kloofendal_48d_partly_cloudy_puresky_${quality === 'high' ? '2k' : '1k'}.hdr`);
-  const hdr = await new HDRLoader().loadAsync(url);
+  const hdr = await withRetry(() => new HDRLoader().loadAsync(url));
   hdr.mapping = EquirectangularReflectionMapping;
   // The sun is a lamp with shadows; left in the sky as well it would light everything twice.
   const soft = new DataTexture(hdr.image.data.slice(), hdr.image.width, hdr.image.height, hdr.format, hdr.type);

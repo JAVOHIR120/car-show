@@ -10,7 +10,7 @@
 //   lift                   and raised until its rim sits at the city's ground
 //   ring, heights          the outline that is kept (world x,z) and the rim's height at each corner
 import { Group, MeshBasicMaterial, MeshStandardMaterial } from 'three';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 import registan from './scans/registan.json';
 import bibixonim from './scans/bibixonim.json';
 import gurAmir from './scans/gur-amir.json';
@@ -78,7 +78,7 @@ export function regionOf(scan) {
  *   tone: brightness of the photographs against the rest of the picture
  */
 export async function loadScan(loader, scan, { lit = false, crop = true, tone = 1 } = {}) {
-  const gltf = await loader.loadAsync(assetUrl(scan.url));
+  const gltf = await withRetry(() => loader.loadAsync(assetUrl(scan.url)));
   const root = new Group();
   root.name = `scan:${scan.id}`;
   const inner = new Group();

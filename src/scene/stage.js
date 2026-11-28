@@ -14,7 +14,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createEnvironment } from './environment.js';
 import { CameraRig } from './cameraRig.js';
 import { CarRig } from './carRig.js';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 
 const MAX_DT = 1 / 20;
 const MAX_REAL_DT = 1.0;
@@ -126,9 +126,11 @@ export class Stage {
 
   /** Load a car, swap it onto the platform and warm its shaders before it is shown. */
   async setCar(config, onProgress) {
-    const gltf = await this.loader.loadAsync(assetUrl(config.model.url), (e) => {
-      if (e.total) onProgress?.(e.loaded / e.total);
-    });
+    const gltf = await withRetry(() =>
+      this.loader.loadAsync(assetUrl(config.model.url), (e) => {
+        if (e.total) onProgress?.(e.loaded / e.total);
+      }),
+    );
     const next = new CarRig(config, gltf, {
       maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
       keepWheelSamples: import.meta.env.DEV,

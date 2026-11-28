@@ -14,7 +14,7 @@ import {
 } from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { assetUrl } from '../assetUrl.js';
+import { assetUrl, withRetry } from '../assetUrl.js';
 
 /** Flush turntable: radius of the inlaid trim ring, in metres. */
 export const TURNTABLE_RADIUS = 3.3;
@@ -38,7 +38,7 @@ export function clampHalfFloatPeaks(texture, cap) {
 }
 
 function loadHdr(url) {
-  return new Promise((resolve, reject) => new HDRLoader().load(url, resolve, undefined, reject));
+  return withRetry(() => new Promise((resolve, reject) => new HDRLoader().load(url, resolve, undefined, reject)));
 }
 
 const RADIAL_FADE_PARS = /* glsl */ `

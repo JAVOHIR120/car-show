@@ -19,6 +19,8 @@
 // `gain`), a lift after a hard pull and every upshift under power open with a bang (two of the
 // loudest cracks at once, a little lower), and they go around the limiter so nothing blunts them.
 
+import { fetchAsset } from '../assetUrl.js';
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const HANDOVER = 0.38; // seconds of cross-fade from the start take to the loops
 // Loudness. Every loop is stored at one level; the set also says how loud the engine really was
@@ -59,8 +61,7 @@ function decode(arrayBuffer) {
 }
 
 async function fetchBuffer(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`audio ${url}: HTTP ${res.status}`);
+  const res = await fetchAsset(url);
   return decode(await res.arrayBuffer());
 }
 
