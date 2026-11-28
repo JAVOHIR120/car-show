@@ -50,7 +50,26 @@ class App {
         if (this.ride?.active) this.ride.input.brake = v;
         else if (this.sim) this.sim.brake = v;
       },
-      onShift: (dir) => this.shift(dir),
+      onShift: (dir) => (this.ride?.active ? this.rideShift(dir) : this.shift(dir)),
+      onClutch: (on) => this.ride && (this.ride.input.clutch = on),
+      onRewind: () => {
+        if (!this.ride?.active) return;
+        const back = this.ride.rewind();
+        this.hud.toast(back ? `Orqaga o‘rash · ${back.toFixed(1)} s` : 'Yo‘lga qaytarildi');
+      },
+      onLook: (dir) => this.ride?.active && this.ride.look(dir),
+      onMap: () => this.ride?.active && this.ride.toggleMap?.(),
+      onTelemetry: () => {
+        if (!this.ride?.active) return;
+        this.ride.showTelemetry = !this.ride.showTelemetry;
+        if (!this.ride.showTelemetry) this.hud.ride.telemetry(null);
+      },
+      onEscape: () => this.ride?.active && this.ride.closeMap?.(),
+      onGearbox: () => {
+        if (!this.ride?.active) return;
+        this.ride.manual = !this.ride.manual;
+        this.hud.toast(this.ride.manual ? 'Mexanik uzatma: E yuqoriga, Q pastga' : 'Avtomat uzatma');
+      },
       onRide: () => this.toggleRide(),
       onSteer: (v) => this.ride && (this.ride.input.steer = v),
       onCamera: () => this.ride?.active && this.hud.toast(`Kamera: ${this.ride.nextView()}`),
@@ -267,7 +286,7 @@ class App {
     if (this.ride?.active) this.ride.input.gas = v; // the ride works the pedal itself (reverse, gears)
     else this.throttleTarget = v;
     if (v > 0) {
-      if (this.sim?.state === 'off') this.hud.toast('Avval dvigatelni yoqing: START yoki E');
+      if (this.sim?.state === 'off') this.hud.toast(this.ride?.active ? 'Avval dvigatelni yoqing: Enter' : 'Avval dvigatelni yoqing: START yoki E');
       else this.audio.handover(); // ignored while the starter is still cranking
     }
   }
@@ -279,6 +298,17 @@ class App {
     if (this.sim !== sim) return;
     if (dir > 0) sim.shiftUp();
     else sim.shiftDown();
+  }
+
+  /** E and Q on the street: the gearbox goes manual and takes the shift (as in the game). */
+  async rideShift(dir) {
+    const sim = this.sim;
+    if (!sim || this.busy) return;
+    await this.unlockAudio();
+    if (this.sim !== sim) return;
+    const was = this.ride.manual;
+    this.ride.shift(dir);
+    if (!was && this.ride.manual) this.hud.toast('Mexanik uzatma: E yuqoriga, Q pastga · avtomatga qaytish: AT/MT tugmasi');
   }
 
   async horn(on) {
@@ -348,8 +378,8 @@ class App {
     const sim = this.sim;
     if (!sim) return { active: false, wheelOmega: 0, rollTorque: 0, accel: 0 };
     const ride = this.ride?.active ? this.ride : null;
-    // Fixed sub-steps: the same physics at any frame rate.
-    let remaining = dt;
+    // Fixed sub-steps: the same physics at any frame rate. The big map pauses the drive.
+    let remaining = ride?.paused ? 0 : dt;
     while (remaining > 1e-6) {
       const step = Math.min(remaining, SIM_STEP);
       if (ride) ride.control(step);
@@ -386,7 +416,54 @@ class App {
   }
 }
 
+/**
+ * A phone: a small touch screen held in the hand. The site is made for a computer (a keyboard
+ * to drive with, a large screen, the graphics of a desktop), so a phone is asked to open it there.
+ */
+function isPhone() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPod|Android.+Mobile|Windows Phone|Mobile Safari/i.test(ua) && !/iPad|Tablet/i.test(ua)) return true;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
+  return !!coarse && Math.min(screen.width, screen.height) < 600;
+}
+
+/** Ask a phone to open the site on a computer; resolves if the visitor goes on anyway. */
+function askForComputer() {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'phone-gate';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'phone-gate-title');
+    box.innerHTML = `
+      <div class="phone-gate__card">
+        <svg class="phone-gate__icon" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="9" width="38" height="24" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17 39h14M24 33v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <h1 class="phone-gate__title" id="phone-gate-title">Kompyuterda oching</h1>
+        <p class="phone-gate__text">Car Show kompyuter uchun yaratilgan: mashinani klaviatura bilan boshqarasiz, Samarqand ko‘chalari katta ekranda va kompyuter grafikasida to‘liq ko‘rinadi. Iltimos, bu sahifani kompyuterda oching.</p>
+        <button class="phone-gate__copy" type="button" id="phone-gate-copy">Havolani nusxalash</button>
+        <button class="phone-gate__go" type="button" id="phone-gate-go">Baribir telefonda ochish</button>
+      </div>`;
+    document.body.append(box);
+    $('loader').classList.add('is-hidden');
+    const copy = $('phone-gate-copy');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        copy.textContent = 'Nusxalandi';
+      } catch {
+        copy.textContent = location.href;
+      }
+    });
+    $('phone-gate-go').addEventListener('click', () => {
+      box.remove();
+      $('loader').classList.remove('is-hidden');
+      resolve();
+    });
+  });
+}
+
 async function boot() {
+  if (isPhone() && new URLSearchParams(location.search).get('phone') !== '1') await askForComputer();
   if (!supportsWebGL()) {
     $('loader-text').textContent = 'Bu brauzer 3D (WebGL) ni qo‘llamaydi. Chrome, Edge yoki Safari ning yangi versiyasida oching.';
     return;

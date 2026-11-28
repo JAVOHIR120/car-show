@@ -12,6 +12,10 @@ import { SCANS, loadScan, regionOf } from './scans.js';
 import { Vehicle } from './vehicle.js';
 import { Minimap } from './minimap.js';
 import { TyreMarks } from './tyreMarks.js';
+import { RoadGraph, NavVoice, progress, distanceText, OFF_ROUTE_M } from './gps.js';
+import { RouteLine } from './routeLine.js';
+import { MapView } from './mapView.js';
+import NAV from '../audio/sets/nav.json';
 
 // Daylight is some ten times brighter than the hall: the lens is stopped down to match.
 const EXPOSURE = 0.6;
@@ -30,6 +34,14 @@ const _bodyM = new Matrix4();
 const _stanceInv = new Matrix4();
 const _up = new Vector3();
 const UP = new Vector3(0, 1, 0);
+const LOOK = { left: Math.PI / 2, right: -Math.PI / 2, back: Math.PI, front: 0 };
+// drift scores, as the game names them by size
+const DRIFT_NAMES = [
+  [6000, 'AFSONAVIY DRIFT'],
+  [2500, 'AJOYIB DRIFT'],
+  [800, 'YAXSHI DRIFT'],
+  [0, 'DRIFT'],
+];
 
 export class Ride {
   constructor(app) {
@@ -41,10 +53,32 @@ export class Ride {
     this.scans = [];
     this.vehicle = null;
     this.minimap = null;
-    this.input = { steer: 0, gas: 0, brake: 0, handbrake: 0 };
+    this.input = { steer: 0, gas: 0, brake: 0, handbrake: 0, clutch: false };
     this.reverse = false;
     this.drift = false; // drift mode: the tyres can let go (see vehicle.js)
+    this.manual = false; // the gearbox on E and Q instead of by itself
+    this.showTelemetry = false;
     this.marks = null;
+    this._lookDir = null; // 'left' | 'right' | 'back' | 'front' while an arrow key is held
+    this._clutchWas = false;
+    this._history = []; // the last twenty seconds of the drive, for the rewind
+    this._histClock = 0;
+    this._time = 0; // seconds of drive (the map's pause does not count)
+    this._rewoundAt = -1e9;
+    this._skill = { live: false, points: 0, idle: 0, best: 0 };
+    this._hudClock = 0;
+    this._moving = 0;
+    this._still = 0;
+    // the satnav
+    this.paused = false; // the big map is open: the drive waits
+    this.graph = null;
+    this.route = null;
+    this.goal = null;
+    this.goalName = '';
+    this.routeLine = null;
+    this.mapView = null;
+    this.voice = null;
+    this._nav = { index: 0, along: 0, off: 0, arrived: false };
     this.view = 0;
     this.where = { street: '', sight: '' };
     this._yaw = 0;
@@ -122,6 +156,7 @@ export class Ride {
     this.regions = regions;
     this.vehicle = new Vehicle(city.index);
     this.marks = new TyreMarks(city.group);
+    this.routeLine = new RouteLine(city.group);
     onProgress?.(1);
   }
 
@@ -190,6 +225,9 @@ export class Ride {
     const s = this.data.spawn;
     this.reverse = false;
     this.input.steer = this.input.gas = this.input.brake = this.input.handbrake = 0;
+    this.input.clutch = false;
+    this._history.length = 0;
+    this._skill.live = false;
     this._lastRoad = { x: s.x, z: s.z, heading: s.heading };
     this.placeCar(s.x, s.z, s.heading);
     stage.canvas.addEventListener('pointerdown', this._onDown);
@@ -263,11 +301,322 @@ export class Ride {
 
   placeCar(x, z, heading) {
     this.vehicle.place(x, z, heading);
+    this._history.length = 0; // no rewinding across a jump
     if (this.app.sim) this.app.sim.spin = 0;
     this.marks?.cut();
     this._yaw = heading;
     this._orbit = 0;
     this._applyPose();
+  }
+
+  /** E (+1) and Q (-1): the gearbox goes manual and takes the shift. */
+  shift(dir) {
+    const sim = this.app.sim;
+    if (!sim) return;
+    this.manual = true;
+    if (this.reverse) return;
+    if (dir > 0) sim.shiftUp();
+    else if (sim.gear > 1) sim.shiftDown();
+  }
+
+  /** An arrow key held: the view turns to that side (null: back to the road ahead). */
+  look(dir) {
+    const was = this._lookDir;
+    this._lookDir = dir;
+    if (dir) {
+      this._orbit = LOOK[dir];
+      this._orbitHold = 0.25;
+    } else if (was) {
+      // let go: straight back to the road ahead, as the game cuts back
+      this._orbit = 0;
+      this._orbitHold = 0;
+    }
+  }
+
+  /**
+   * R: back three seconds, as the game's rewind (pressed again soon after, three more).
+   * @returns {number} seconds rewound (0: nothing recorded, the car went back onto the road)
+   */
+  rewind() {
+    const h = this._history;
+    const now = this._time;
+    if (!h.length) {
+      this.reset();
+      return 0;
+    }
+    const from = now - this._rewoundAt < 2 ? h[h.length - 1].t : now;
+    let i = h.length - 1;
+    while (i > 0 && h[i].t > from - 3) i--;
+    const s = h[i];
+    h.length = i + 1;
+    const span = Math.max(0, from - s.t);
+    this._rewoundAt = now;
+    // the history's clock goes on from the moment it rewound to
+    for (const e of h) e.t += now - s.t;
+    const v = this.vehicle;
+    const sim = this.app.sim;
+    v.place(s.x, s.z, s.heading);
+    v.vy = s.vy;
+    v.yawRate = s.yawRate;
+    v.steer = s.steer;
+    v.spin = s.spin;
+    v.slip = s.slip;
+    v._betaWas = s.rear;
+    this.reverse = s.reverse;
+    if (sim) {
+      sim.speed = s.speed;
+      sim.spin = s.spin;
+      sim._shift = null;
+      if (s.gear !== sim.gear) {
+        sim.gear = s.gear;
+        this.app.audio.shift?.({ from: s.gear, to: s.gear, up: false, running: true });
+      }
+      sim.rpm = s.rpm;
+    }
+    this.marks?.cut();
+    this._skill.live = false;
+    this.app.hud.ride.skill(null);
+    this._yaw = s.heading + s.slip * 0.8;
+    this._applyPose();
+    return span;
+  }
+
+  _record(dt) {
+    if (this.paused) return;
+    this._time += dt;
+    this._histClock += dt;
+    if (this._histClock < 0.1) return;
+    this._histClock = 0;
+    const v = this.vehicle;
+    const sim = this.app.sim;
+    if (!sim || (Math.abs(sim.speed) < 0.2 && this._history.length && Math.abs(this._history[this._history.length - 1].speed) < 0.2)) return;
+    this._history.push({
+      t: this._time,
+      x: v.x,
+      z: v.z,
+      heading: v.heading,
+      vy: v.vy,
+      yawRate: v.yawRate,
+      steer: v.steer,
+      spin: v.spin,
+      slip: v.slip,
+      rear: v._rearSlip(sim.speed),
+      speed: sim.speed,
+      gear: sim.gear,
+      rpm: sim.rpm,
+      reverse: this.reverse,
+    });
+    if (this._history.length > 200) this._history.shift();
+  }
+
+  /**
+   * Drift scoring, as the game does it: points while the tail is out (more for a bigger angle
+   * and more speed), banked a moment after the slide ends, lost in a crash.
+   */
+  _score(dt) {
+    const v = this.vehicle;
+    const sim = this.app.sim;
+    const s = this._skill;
+    const hud = this.app.hud.ride;
+    const kmh = Math.abs(sim?.speed ?? 0) * 3.6;
+    const angle = Math.abs(v._rearSlip(sim?.speed ?? 0)) * 57.3;
+    if (s.live && v.bump > 0.35) {
+      s.live = false;
+      hud.skill('lost', 'URILISH', 0, 'Drift ochkolari yo‘qoldi');
+      return;
+    }
+    if (!this.reverse && angle > 12 && kmh > 25) {
+      if (!s.live) {
+        s.live = true;
+        s.points = 0;
+      }
+      s.idle = 0;
+      s.points += dt * (angle - 8) * kmh * 0.35;
+    } else if (s.live) {
+      s.idle += dt;
+      if (s.idle > 1.1) {
+        s.live = false;
+        const pts = Math.round(s.points / 10) * 10;
+        s.best = Math.max(s.best, pts);
+        const name = DRIFT_NAMES.find(([at]) => pts >= at)[1];
+        hud.skill('banked', name, pts, `+${pts.toLocaleString('ru-RU')} ochko`);
+        return;
+      }
+    }
+    if (s.live) {
+      this._hudClock += dt;
+      if (this._hudClock >= 0.1) {
+        this._hudClock = 0;
+        hud.skill('live', 'DRIFT', Math.round(s.points / 10) * 10, `${Math.round(angle)}°`);
+      }
+    }
+  }
+
+  /** The dial, the flags and the telemetry, every frame. */
+  _display(dt) {
+    const sim = this.app.sim;
+    const v = this.vehicle;
+    const hud = this.app.hud;
+    if (!sim) return;
+    const kmh = Math.abs(sim.speed) * 3.6;
+    hud.ride.update({
+      rpm: sim.rpm,
+      kmh,
+      gear: this.reverse ? 'R' : sim.gear,
+      manual: this.manual,
+      drift: this.drift,
+      handbrake: this.input.handbrake > 0,
+      state: sim.state,
+      shifting: sim.shifting,
+      limiter: sim.limiting,
+    });
+    if (this.showTelemetry) {
+      this._telClock = (this._telClock ?? 0) + dt;
+      if (this._telClock >= 0.1) {
+        this._telClock = 0;
+        const deg = (a) => `${Math.round(a * 57.3)}°`;
+        hud.ride.telemetry([
+          ['Yon kuch', `${v.lateral.toFixed(2)} g`],
+          ['Bo‘ylama kuch', `${(sim.accel / 9.81).toFixed(2)} g`],
+          ['Drift burchagi', deg(Math.abs(v._rearSlip(sim.speed)))],
+          ['Buksovka', `${(v.spin * 3.6).toFixed(0)} km/soat`],
+          ['Kuzov og‘ishi', `${(this.stage.car.body.rotation.z * 57.3).toFixed(1)}°`],
+          ['Rul', deg(v.steer)],
+          ['Oborot', `${Math.round(sim.rpm)}`],
+          ['Rejim', `${this.drift ? 'drift' : 'oddiy'} · ${this.manual ? 'MT' : 'AT'}`],
+        ]);
+      }
+    }
+    // the key list, as a game shows its prompts: there while the car stands, gone once it drives
+    if (kmh > 15) {
+      this._moving += dt;
+      this._still = 0;
+    } else {
+      this._still += dt;
+      this._moving = 0;
+    }
+    const keys = document.getElementById('keys-ride');
+    if (keys) {
+      if (this._moving > 4) keys.classList.add('is-faded');
+      else if (this._still > 3) keys.classList.remove('is-faded');
+    }
+  }
+
+  // --- the satnav --------------------------------------------------------------------------------
+
+  /** M: the big map, open or closed; the drive waits while it is open. */
+  toggleMap() {
+    if (this.mapView?.open) {
+      this.closeMap();
+      return;
+    }
+    this.mapView ??= new MapView(this.app.hud.root, this.data, {
+      onPick: (x, z, name) => this.setGoal(x, z, name),
+      onClear: () => this.clearRoute(),
+      onClose: () => this.closeMap(),
+    });
+    this.mapView.setRoute(this.route, this.goal, this.goalName);
+    this.mapView.show(this.vehicle);
+    this.paused = true;
+  }
+
+  closeMap() {
+    if (!this.mapView?.open) return;
+    this.mapView.hide();
+    this.paused = false;
+  }
+
+  /** A destination: the way there is worked out along the streets. */
+  setGoal(x, z, name = '') {
+    this.graph ??= new RoadGraph(this.data);
+    const v = this.vehicle;
+    const route = this.graph.route({ x: v.x, z: v.z, heading: this.reverse ? v.heading + Math.PI : v.heading }, { x, z });
+    if (!route) {
+      this.app.hud.toast('Bu joyga ko‘chalar bo‘ylab yo‘l topilmadi');
+      return false;
+    }
+    this.goal = { x: route.to.x, z: route.to.z };
+    this.goalName = name;
+    this._useRoute(route);
+    this.voice ??= new NavVoice(this.app.audio, NAV, (file) => assetUrl(`audio/nav/${file}`));
+    this.voice.say('route');
+    this.mapView?.setRoute(route, this.goal, name);
+    return true;
+  }
+
+  clearRoute() {
+    this.route = null;
+    this.goal = null;
+    this.goalName = '';
+    this.routeLine.set(null);
+    this.mapView?.setRoute(null, null);
+    this.voice?.stop();
+    this.app.hud.ride.nav(null);
+  }
+
+  _useRoute(route) {
+    this.route = route;
+    this._nav = { index: 0, along: 0, off: 0, arrived: false };
+    this.routeLine.set(route);
+  }
+
+  /** Every frame with a route: where the car is on it, the next turn, the voice, the way back. */
+  _navigate(dt) {
+    const route = this.route;
+    if (!route) return;
+    const v = this.vehicle;
+    const sim = this.app.sim;
+    const n = this._nav;
+    const p = progress(route, v.x, v.z, n.index);
+    n.index = p.index;
+    n.along = Math.max(n.along - 20, p.along);
+    // off the route for two seconds: the way is worked out again from here
+    n.off = p.off > OFF_ROUTE_M ? n.off + dt : 0;
+    if (n.off > 2 && !this.paused) {
+      const again = this.graph.route({ x: v.x, z: v.z, heading: v.heading }, this.goal);
+      n.off = 0;
+      if (again) {
+        this._useRoute(again);
+        this.mapView?.setRoute(again, this.goal, this.goalName);
+        this.voice?.say('reroute');
+      }
+      return;
+    }
+    this.routeLine.update(n.along, dt, (i) => this.data.roads[i]);
+    const step = route.steps.find((s) => s.at > n.along + 2) ?? route.steps[route.steps.length - 1];
+    const d = Math.max(0, step.at - n.along);
+    const left = Math.max(0, route.length - n.along);
+    const speed = Math.abs(sim?.speed ?? 0);
+    this.app.hud.ride.nav({
+      kind: step.kind,
+      distance: distanceText(d),
+      street: step.kind === 'arrive' ? this.goalName || 'Manzil' : step.street,
+      left: `${distanceText(left)}\n${Math.max(1, Math.round(left / Math.max(speed, 8) / 60))} daq`,
+    });
+    if (step.kind === 'arrive') {
+      if (left < 22 && !n.arrived) {
+        n.arrived = true;
+        this.voice?.say('arrive');
+        this.app.hud.toast(`Manzilga yetdingiz${this.goalName ? `: ${this.goalName}` : ''}`);
+        setTimeout(() => this.route === route && this.clearRoute(), 2500);
+      }
+      return;
+    }
+    // Yandex-style prompts: once well before the turn, once nearer, and "now" just before it
+    const now = Math.max(30, speed * 3.2);
+    const calls = speed > 16 ? [1000, 400] : [500, 200];
+    for (const at of calls) {
+      if (step.said.has(at) || d > at + 15 || d <= now + 50) continue;
+      // said once for this distance and every larger one it has already passed
+      for (const c of calls) if (c + 15 >= d) step.said.add(c);
+      this.voice?.sayTurn(step.kind, d);
+      break;
+    }
+    if (!step.said.has('now') && d <= now) {
+      step.said.add('now');
+      for (const c of calls) step.said.add(c);
+      this.voice?.sayTurn(step.kind, null);
+    }
   }
 
   /** Drift mode on or off. @returns {boolean} on */
@@ -313,6 +662,16 @@ export class Ride {
       return;
     }
     const still = sim.speed < 0.4;
+    // the clutch: held, the engine runs free; let go at high revs in drift mode, it kicks the
+    // driven wheels into a spin (a clutch kick, the drifter's way to break the rear loose)
+    sim.clutch = !!input.clutch;
+    if (this._clutchWas && !input.clutch && sim.gear >= 1 && !this.reverse && this.vehicle.drift) {
+      const s = sim.spec;
+      const perMs = (60 * s.gears[sim.gear - 1] * s.finalDrive) / (2 * Math.PI * s.wheelRadius);
+      const excess = sim.rpm - sim.lockedRpm(sim.gear);
+      if (excess > 300) this.vehicle.spin += (excess / perMs) * 0.7;
+    }
+    this._clutchWas = !!input.clutch;
     if (!this.reverse) {
       // held on the brake at a standstill: the car goes into reverse
       this._revHold = still && input.brake > 0.5 && input.gas < 0.1 ? this._revHold + dt : 0;
@@ -331,9 +690,13 @@ export class Ride {
       app.throttleTarget = input.gas * this._driftThrottle(dt);
       sim.brake = input.brake;
     }
-    // automatic gearbox
+    // automatic gearbox (manual: only the first gear from a standstill, as a driver would)
     this._shiftWait -= dt;
     if (sim.shifting || this._shiftWait > 0) return;
+    if (this.manual && !this.reverse) {
+      if (sim.gear === 0 && app.throttleTarget > 0.03 && sim.shiftUp()) this._shiftWait = 0.4;
+      return;
+    }
     // In a slide a driver holds the gear: a shift mid-drift drops the power and the car
     // straightens or spins. Only the limiter itself moves it up.
     const v = this.vehicle;
@@ -430,6 +793,10 @@ export class Ride {
       gear: this.reverse ? 'R' : (sim?.gear ?? 0),
       running: sim?.state === 'running',
     });
+    this._record(dt);
+    this._score(dt);
+    this._display(dt);
+    this._navigate(dt);
     // rubber on the road, smoke in the air
     const v = this.vehicle;
     const spin = sim?.spin ?? 0;
@@ -458,7 +825,7 @@ export class Ride {
     this._mapClock -= dt;
     if (this.minimap && this._mapClock <= 0) {
       this._mapClock = 1 / 30;
-      this.minimap.draw(this.vehicle.x, this.vehicle.z, this.vehicle.heading);
+      this.minimap.draw(this.vehicle.x, this.vehicle.z, this.vehicle.heading, this.route, this._nav.index);
     }
   }
 
@@ -539,8 +906,11 @@ export class Ride {
     const fast = Math.min(1, speed / 60);
     const fx = Math.sin(vehicle.heading);
     const fz = Math.cos(vehicle.heading);
-    // a look around with the mouse or a finger drifts back behind the car
-    if (!this._drag) {
+    // a look around with the mouse or a finger drifts back behind the car; an arrow key holds it
+    if (this._lookDir) {
+      this._orbit = LOOK[this._lookDir];
+      this._orbitHold = 0.25;
+    } else if (!this._drag) {
       this._orbitHold -= dt;
       if (this._orbitHold <= 0) this._orbit = MathUtils.damp(this._orbit, 0, 3, dt);
     }

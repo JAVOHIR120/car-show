@@ -1,5 +1,7 @@
 // Show-floor interface: car info, paint, camera views and the cockpit cluster
 // (tachometer, gear, speed, start button, horn, shifter, pedals). Plain DOM, no framework.
+// On the street the display and the keys are those of the Forza Horizon games (rideHud.js).
+import { RideHud } from './rideHud.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const TACH = { cx: 120, cy: 120, r: 96, from: 135, sweep: 270 };
@@ -59,7 +61,8 @@ export class Hud {
    * @param {HTMLElement} root
    * @param {object} handlers onStartStop, onThrottle, onBrake, onShift, onHorn, onView, onPaint, onMute, onCar,
    *        and for the street ride: onRide, onSteer (-1 right .. 1 left), onCamera, onReset,
-   *        onHandbrake (0 | 1), onDrift
+   *        onHandbrake (0 | 1), onDrift, onClutch (bool), onRewind, onLook ('left' | 'right' |
+   *        'back' | 'front' | null), onMap, onTelemetry, onEscape
    */
   constructor(root, handlers) {
     this.root = root;
@@ -72,6 +75,9 @@ export class Hud {
     this.mode = 'show'; // 'show' on the turntable, 'ride' on the street
     this._steerKeys = { left: false, right: false };
     this._build();
+    this.ride = new RideHud(this.root);
+    this.ride.onStart = () => this.h.onStartStop();
+    this.ride.onBox = () => this.h.onGearbox?.();
     this._bindKeys();
   }
 
@@ -152,16 +158,21 @@ export class Hud {
           </div>
         </div>
 
-        <div class="keys keys--ride" aria-hidden="true">
+        <div class="keys keys--ride" id="keys-ride" aria-hidden="true">
           <span><kbd>W</kbd> gaz</span>
-          <span><kbd>S</kbd> tormoz · to‘xtagach orqaga</span>
+          <span><kbd>S</kbd> tormoz · orqaga</span>
           <span><kbd>A</kbd><kbd>D</kbd> rul</span>
           <span><kbd>Space</kbd> qo‘l tormozi</span>
+          <span><kbd>E</kbd><kbd>Q</kbd> uzatma</span>
+          <span><kbd>Shift</kbd> ilashish</span>
+          <span><kbd>R</kbd> orqaga o‘rash</span>
+          <span><kbd>Tab</kbd> kamera</span>
+          <span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> qarash</span>
+          <span><kbd>M</kbd> xarita</span>
           <span><kbd>F</kbd> drift</span>
-          <span><kbd>C</kbd> kamera</span>
-          <span><kbd>R</kbd> yo‘lga qaytish</span>
+          <span><kbd>T</kbd> telemetriya</span>
           <span><kbd>H</kbd> signal</span>
-          <span><kbd>E</kbd> dvigatel</span>
+          <span><kbd>Enter</kbd> dvigatel</span>
         </div>
 
         <div class="keys keys--show" aria-hidden="true">
@@ -347,17 +358,98 @@ export class Hud {
     return this.dom.minimap;
   }
 
+  /**
+   * The street's keys, as Forza Horizon 5 has them on a keyboard: W throttle, S brake and
+   * reverse, A D steer, Space handbrake, E Q gears, Shift clutch, R rewind, Tab camera, the
+   * arrows look round, M map, T telemetry, H horn; Enter the engine, F drift mode.
+   */
+  _rideKey(c, down) {
+    const h = this.h;
+    switch (c) {
+      case 'KeyW':
+        this.dom.gas.classList.toggle('is-down', down);
+        h.onThrottle(down ? 1 : 0);
+        break;
+      case 'KeyS':
+        this.dom.brake.classList.toggle('is-down', down);
+        h.onBrake(down ? 1 : 0);
+        break;
+      case 'KeyA':
+        this._steer('left', down);
+        break;
+      case 'KeyD':
+        this._steer('right', down);
+        break;
+      case 'Space':
+        this._space(down);
+        break;
+      case 'KeyE':
+        if (down) h.onShift(1);
+        break;
+      case 'KeyQ':
+        if (down) h.onShift(-1);
+        break;
+      case 'ShiftLeft':
+      case 'ShiftRight':
+        h.onClutch?.(down || this._keysDown.has('ShiftLeft') || this._keysDown.has('ShiftRight'));
+        break;
+      case 'KeyR':
+        if (down) h.onRewind?.();
+        break;
+      case 'Tab':
+      case 'KeyC':
+        if (down) h.onCamera?.();
+        break;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        const look = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'back', ArrowUp: 'front' };
+        if (down) h.onLook?.(look[c]);
+        else if (!['ArrowLeft', 'ArrowRight', 'ArrowDown'].some((k) => this._keysDown.has(k))) h.onLook?.(null);
+        break;
+      }
+      case 'KeyM':
+        if (down) h.onMap?.();
+        break;
+      case 'KeyT':
+        if (down) h.onTelemetry?.();
+        break;
+      case 'KeyF':
+        if (down) h.onDrift?.();
+        break;
+      case 'KeyH':
+        this.dom.horn.classList.toggle('is-down', down);
+        h.onHorn(down);
+        break;
+      case 'Enter':
+        if (down) h.onStartStop();
+        break;
+      default:
+    }
+  }
+
   _bindKeys() {
     const viewKeys = Object.keys(VIEW_LABELS);
+    const rideKeys = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
     this._onKeyDown = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const c = e.code;
       if (c === 'Escape') {
         this.setCreditsOpen(false);
+        this.h.onEscape?.();
         return;
       }
       // Space / Enter on a control reached with Tab belong to that control alone.
       if ((c === 'Space' || c === 'Enter') && e.target.closest?.('button, a, input, select, textarea')) return;
+      if (e.target.closest?.('input, select, textarea')) return;
+      if (this.mode === 'ride') {
+        if (rideKeys.has(c)) e.preventDefault();
+        if (this._keysDown.has(c)) return;
+        this._keysDown.add(c);
+        this._rideKey(c, true);
+        return;
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(c)) e.preventDefault();
       if (this._keysDown.has(c)) return;
       this._keysDown.add(c);
@@ -387,7 +479,11 @@ export class Hud {
     };
     this._onKeyUp = (e) => {
       const c = e.code;
-      this._keysDown.delete(c);
+      const was = this._keysDown.delete(c);
+      if (this.mode === 'ride') {
+        if (was) this._rideKey(c, false);
+        return;
+      }
       if (c === 'ArrowUp' || c === 'KeyW') {
         this.dom.gas.classList.remove('is-down');
         this.h.onThrottle(0);
@@ -412,6 +508,8 @@ export class Hud {
       this.h.onThrottle(0);
       this.h.onBrake(0);
       this.h.onHandbrake?.(0);
+      this.h.onClutch?.(false);
+      this.h.onLook?.(null);
       this.h.onHorn(false);
       this._steerKeys.left = this._steerKeys.right = false;
       this._steer('left', false);
@@ -461,6 +559,7 @@ export class Hud {
       ['3D model', config.credit?.replace(/^Model:\s*/, '')],
       ['Ovoz', config.audioCredit],
       ['Shinalar ovozi', '“Skids & Screeches Tarmac” · Pole Position Production · Sonniss #GameAudioGDC'],
+      ['Navigator ovozi', 'Sun’iy nutq: Microsoft Edge TTS, ru-RU Svetlana (edge-tts orqali)'],
       ['Signal', config.hornCredit],
       ['Yorug‘lik', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
       ['Shahar xaritasi', '© OpenStreetMap contributors · ODbL'],
@@ -527,6 +626,7 @@ export class Hud {
 
   /** Draw the dial for a redline (called per car). */
   setTach(redline) {
+    this.ride.setTach(redline);
     this._rpmMax = Math.ceil((redline + 400) / 1000) * 1000;
     const max = this._rpmMax;
     const svg = this.dom.tach;
@@ -626,9 +726,11 @@ export class Hud {
    */
   insets() {
     if (this.mode === 'ride') {
-      // On the street only the dial matters: the car is kept above it.
-      const dial = document.getElementById('cluster')?.getBoundingClientRect();
-      return { left: 0, right: 0, top: 0, bottom: dial ? Math.max(0, Math.round(window.innerHeight - dial.top)) : 0 };
+      // On the street the picture is whole, as in the game; on a touch screen the car is kept
+      // above the controls under the thumbs.
+      if (!window.matchMedia('(pointer: coarse)').matches) return { left: 0, right: 0, top: 0, bottom: 0 };
+      const pads = this.dom.cockpit.getBoundingClientRect();
+      return { left: 0, right: 0, top: 0, bottom: Math.max(0, Math.round((window.innerHeight - pads.top) * 0.8)) };
     }
     const W = window.innerWidth;
     const H = window.innerHeight;

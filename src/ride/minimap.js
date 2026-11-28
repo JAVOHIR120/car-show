@@ -90,8 +90,10 @@ export class Minimap {
    * @param {number} x car position, metres
    * @param {number} z
    * @param {number} heading 0 looks along +Z (south), growing to the car's left
+   * @param {{pts: number[], to: {x:number, z:number}}} [route] the satnav's route, drawn on top
+   * @param {number} [from] the index of the route point the car has reached
    */
-  draw(x, z, heading) {
+  draw(x, z, heading, route = null, from = 0) {
     const size = this._fit();
     if (!size) return;
     const c = this.ctx;
@@ -141,6 +143,26 @@ export class Minimap {
         path(r.pts, false);
         c.stroke();
       }
+    }
+    // the route, from the car on: a bright band with a dark edge, as the game draws it
+    if (route) {
+      const p = route.pts;
+      c.beginPath();
+      c.moveTo(x, z);
+      for (let i = Math.max(0, from + 1) * 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
+      c.strokeStyle = 'rgba(4, 10, 26, 0.85)';
+      c.lineWidth = 9 / k * u;
+      c.stroke();
+      c.strokeStyle = '#2f7bff';
+      c.lineWidth = 5.5 / k * u;
+      c.stroke();
+      c.fillStyle = '#2f7bff';
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 1.6 / k * u;
+      c.beginPath();
+      c.arc(route.to.x, route.to.z, 6 / k * u, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
     }
     c.fillStyle = '#35d0e0';
     for (const s of this.sights) {

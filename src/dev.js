@@ -782,6 +782,22 @@ export function installDevTools(app) {
         r.input.handbrake = part.hand ?? 0;
         const n = Math.round((part.for ?? 1) / dt);
         for (let i = 0; i < n; i++) {
+          if (part.auto && r.route) {
+            // a test driver: follows the satnav's route 12 m ahead, at town speed, slower in bends
+            const route = r.route;
+            const target = r._nav.along + 12;
+            let k = 0;
+            while (k < route.cum.length - 2 && route.cum[k + 1] < target) k++;
+            const t = Math.min(1, Math.max(0, (target - route.cum[k]) / (route.cum[k + 1] - route.cum[k] || 1)));
+            const tx = route.pts[2 * k] + (route.pts[2 * k + 2] - route.pts[2 * k]) * t;
+            const tz = route.pts[2 * k + 1] + (route.pts[2 * k + 3] - route.pts[2 * k + 1]) * t;
+            const ang = Math.atan2(Math.sin(Math.atan2(tx - v.x, tz - v.z) - v.heading), Math.cos(Math.atan2(tx - v.x, tz - v.z) - v.heading));
+            r.input.steer = Math.max(-1, Math.min(1, ang * 3));
+            const want = Math.abs(ang) > 0.25 ? 18 : part.kmh ?? 40;
+            const kmh = sim.speed * 3.6;
+            r.input.gas = kmh < want ? 0.55 : 0;
+            r.input.brake = kmh > want + 8 ? 0.6 : 0;
+          }
           const state = app.frame(dt);
           state.viewer = stage.camera.position;
           app.car.update(dt, state, stage.reducedMotion);

@@ -47,9 +47,15 @@ streets of Samarkand. The street plan is the real one; the three great monuments
 photogrammetry scans; the rest is built by rule. `CREDITS.md` says exactly which is which, and
 carries the licence warning (the scans are non-commercial).
 
-Controls on the street: `W`/`↑` throttle, `S`/`↓` brake (held at a standstill: reverse),
-`A` `D` or `←` `→` steer, `C` camera (four views), `R` back onto the road, drag to look round.
-The gearbox is automatic there.
+Controls and display on the street follow Forza Horizon 5's keyboard layout: `W` throttle, `S`
+brake (held at a standstill: reverse), `A` `D` steer, `Space` handbrake, `E` `Q` gears (the box
+then goes manual; the AT/MT button by the dial turns it back), `Shift` clutch (let go at high revs
+in drift mode: a clutch kick), `R` rewind three seconds, `Tab` camera, the arrows look left,
+right and back, `M` the big map (click it or pick a place: the satnav works out the way and
+speaks Russian prompts), `T` telemetry, `F` drift mode, `H` horn, `Enter` engine. The dial and
+speed sit in the bottom right corner, the round map in the bottom left, drift scores at the top.
+On the show floor `Space` is the brake. A phone is asked to open the site on a computer
+(`?phone=1` skips the question).
 
 | Part | File |
 |---|---|
@@ -64,9 +70,15 @@ The gearbox is automatic there.
 | Monuments without a scan (portals, minarets, domes from the mapped parts) | `src/ride/landmarks.js` |
 | The scans: fit to the map, crop, level | `src/ride/scans.js`, `src/ride/scans/*.json` |
 | What the car and camera can hit; which street this is | `src/ride/collision.js` |
-| The car on the road (bicycle model, grip, walls) | `src/ride/vehicle.js` |
+| The car on the road (grip and drift: bicycle model with combined-slip tyres, wheelspin, walls) | `src/ride/vehicle.js` |
+| Tyre marks and smoke | `src/ride/tyreMarks.js` |
 | Corner map | `src/ride/minimap.js` |
-| The ride itself: load, enter, leave, gearbox, cameras | `src/ride/ride.js` |
+| Satnav: street graph, routes, turns, voice | `src/ride/gps.js` |
+| The route on the road, the beacon over the destination | `src/ride/routeLine.js` |
+| The big map (M) | `src/ride/mapView.js` |
+| The street display (dial, scores, satnav panel, telemetry) | `src/ui/rideHud.js` |
+| The ride itself: load, enter, leave, gearbox, cameras, rewind, scores | `src/ride/ride.js` |
+| Tuning the drive by numbers, without a browser | `tools/drift-sim.mjs` |
 
 Rebuild the city file after changing the rules (needs the map dump in `assets-src/city/`,
 which is not in the repository; `fetch-city.sh` brings it back):

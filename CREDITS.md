@@ -50,6 +50,12 @@ free **Sonniss #GameAudioGDC** bundles (2016, 2017, 2018, 2019, 2020).
 The rolling of the tyres, the wind and the knock against a wall are shaped noise, made in the
 browser (`src/audio/roadAudio.js`), not recordings.
 
+The satnav's voice (short Russian prompts in the manner of a car navigator: "Через триста метров
+поверните направо") is synthesised speech: Microsoft Edge's neural text-to-speech voice
+ru-RU-SvetlanaNeural, through the open-source `edge-tts` tool (`tools/audio/nav-voice.mjs`). It is
+not a recording of Yandex Navigator's voices, which belong to Yandex. Routes are worked out in the
+browser along the OpenStreetMap streets (`src/ride/gps.js`).
+
 Exhaust pops are the cars' own: cracks found in the same takes (3 for the M4: its take holds no more real ones; 10 for the
 Aventador, 12 for the Camaro ZL1) and lifted out of the engine sound around them by spectral
 subtraction (`tools/audio/pops.mjs`). Nothing in them is synthesised.

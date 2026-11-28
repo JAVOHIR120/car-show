@@ -1024,6 +1024,73 @@ kbd {
   visibility: hidden;
 }
 
+/* a phone is asked to open the site on a computer */
+.phone-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+  background: radial-gradient(120% 80% at 50% 0%, #1b1d22 0%, var(--bg) 62%);
+  color: var(--ink);
+}
+
+.phone-gate__card {
+  width: min(100%, 380px);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.phone-gate__icon {
+  width: 64px;
+  height: 64px;
+  color: var(--accent);
+}
+
+.phone-gate__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phone-gate__text {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.phone-gate__copy,
+.phone-gate__go {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  word-break: break-all;
+}
+
+.phone-gate__copy {
+  border: 0;
+  background: var(--accent);
+  color: #160702;
+}
+
+.phone-gate__go {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+}
+
 .loader__mark {
   font-family: var(--font-display);
   font-size: 22px;
@@ -1770,5 +1837,661 @@ kbd {
   .is-ride #cluster {
     transform: scale(0.8);
     transform-origin: 50% 100%;
+  }
+}
+
+/* --- The street, laid out as the Forza Horizon display -----------------------------------------
+   The tachometer and the speed in the bottom right corner, the round map in the bottom left with
+   the street name over it, skill scores up in the middle, the satnav's next turn at the top. On a
+   computer the picture is whole (no on-screen pedals); a touch screen keeps its thumb controls. */
+
+:root {
+  --route: #2f7bff;
+}
+
+.fh {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.is-ride .fh {
+  display: block;
+}
+
+.is-ride #cluster {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .is-ride .cockpit__side {
+    display: none;
+  }
+}
+
+.fh-speedo {
+  position: absolute;
+  right: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) * 0.6);
+  width: 248px;
+  height: 248px;
+  color: var(--ink);
+  font-family: var(--font-display);
+}
+
+.fh-dial {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.fh-dial__face {
+  fill: rgba(8, 9, 12, 0.5);
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1.5;
+}
+
+.fh-dial__track,
+.fh-dial__red,
+.fh-dial__fill {
+  fill: none;
+  stroke-width: 8;
+}
+
+.fh-dial__track {
+  stroke: rgba(255, 255, 255, 0.12);
+}
+
+.fh-dial__red {
+  stroke: rgba(255, 58, 40, 0.5);
+}
+
+.fh-dial__fill {
+  stroke: #ffffff;
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.5));
+}
+
+.fh-speedo.is-hot .fh-dial__fill {
+  stroke: var(--accent);
+  filter: drop-shadow(0 0 8px rgba(255, 74, 28, 0.85));
+}
+
+.fh-speedo.is-limit .fh-dial__fill {
+  stroke: #ff2a1a;
+}
+
+.fh-dial__tick {
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-width: 1.3;
+}
+
+.fh-dial__tick.is-major {
+  stroke: #ffffff;
+  stroke-width: 2.6;
+}
+
+.fh-dial__tick.is-red {
+  stroke: #ff3a28;
+}
+
+.fh-dial__num {
+  fill: #eef0f3;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.fh-dial__num.is-red {
+  fill: #ff3a28;
+}
+
+.fh-dial__needle {
+  fill: var(--accent);
+  transform-box: view-box;
+  transform-origin: 130px 130px;
+  filter: drop-shadow(0 0 4px rgba(255, 74, 28, 0.7));
+}
+
+.fh-gear {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translate(-50%, -50%);
+  font-size: 86px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.6);
+}
+
+.fh-gear b {
+  font-weight: 700;
+  transition: opacity 0.12s;
+}
+
+.fh-gear b.is-shifting {
+  opacity: 0.4;
+}
+
+.fh-flags {
+  position: absolute;
+  left: 50%;
+  top: 63%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+
+.fh-flags em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  padding: 2px 6px 1px;
+  border-radius: 4px;
+  color: rgba(255, 255, 255, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.fh-flags em.is-on {
+  color: #160702;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.fh-speed {
+  position: absolute;
+  left: 50%;
+  bottom: 3%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  line-height: 1;
+}
+
+.fh-speed b {
+  font-size: 46px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.6);
+}
+
+.fh-speed i {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  color: var(--ink-dim);
+}
+
+.fh-box {
+  pointer-events: auto;
+  position: absolute;
+  right: 2px;
+  top: 4px;
+  min-width: 38px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(8, 9, 12, 0.62);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.fh-box:hover {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.fh-start {
+  pointer-events: auto;
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 63%;
+  transform: translateX(-50%);
+  padding: 6px 12px 5px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--accent);
+  color: #160702;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.fh-speedo.is-off .fh-start {
+  display: block;
+}
+
+.fh-speedo.is-off .fh-flags {
+  visibility: hidden;
+}
+
+.fh-speedo.is-off .fh-gear {
+  opacity: 0.35;
+}
+
+/* skill scores */
+.fh-skill {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  transform: translate(-50%, 8px);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.25s var(--ease-out);
+  font-family: var(--font-display);
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.65);
+}
+
+.fh-skill.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.fh-skill b {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.fh-skill span {
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-skill.is-banked span {
+  color: #ffd24a;
+}
+
+.fh-skill.is-lost span {
+  color: #8d939c;
+  text-decoration: line-through;
+}
+
+.fh-skill small {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+}
+
+/* the satnav's next turn */
+.fh-nav {
+  position: absolute;
+  top: calc(var(--pad) * 0.7);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 20px 8px 8px;
+  border-radius: 14px;
+  background: rgba(9, 11, 15, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-family: var(--font-display);
+  max-width: min(560px, 60vw);
+}
+
+.fh-nav[hidden] {
+  display: none;
+}
+
+.fh-nav__arrow {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 11px;
+  background: var(--route);
+  color: #ffffff;
+}
+
+.fh-nav__text {
+  display: grid;
+  min-width: 0;
+}
+
+.fh-nav__text b {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-nav__text span {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fh-nav__left {
+  flex: none;
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+  white-space: pre-line;
+  text-align: right;
+}
+
+.fh-nav__left:empty {
+  display: none;
+}
+
+@media (max-width: 1240px) {
+  .fh-nav {
+    top: calc(var(--pad) * 0.7 + 58px);
+  }
+}
+
+/* telemetry */
+.fh-tel {
+  position: absolute;
+  right: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) * 0.6 + 262px);
+  width: 236px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(9, 11, 15, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  gap: 3px;
+  font-family: var(--font-display);
+}
+
+.fh-tel[hidden] {
+  display: none;
+}
+
+.fh-tel div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fh-tel dt {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--ink-dim);
+}
+
+.fh-tel dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the round map in the bottom left, the street over it */
+.is-ride .map {
+  top: auto;
+  right: auto;
+  left: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) * 0.6);
+  width: 214px;
+}
+
+.is-ride .map canvas {
+  border: 2px solid rgba(255, 255, 255, 0.22);
+}
+
+.is-ride .where {
+  top: auto;
+  left: calc(var(--pad) * 0.8);
+  bottom: calc(var(--pad) * 0.6 + 236px);
+  transform: none;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 300px;
+  padding: 0;
+  border: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+
+/* the key list: there while the car stands, gone once it drives */
+.is-ride .keys--ride {
+  transition: opacity 0.6s;
+}
+
+.is-ride .keys--ride.is-faded {
+  opacity: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .is-ride .cockpit {
+    width: min(640px, calc(100vw - 2 * var(--pad) - 520px));
+  }
+}
+
+/* a touch screen: the dial and the map stand above the thumb controls */
+@media (pointer: coarse) {
+  .fh-speedo {
+    width: 168px;
+    height: 168px;
+    bottom: calc(var(--cockpit-h, 120px) + 4px);
+  }
+
+  .fh-gear {
+    font-size: 58px;
+  }
+
+  .fh-speed b {
+    font-size: 30px;
+  }
+
+  .is-ride .map {
+    width: 140px;
+    bottom: calc(var(--cockpit-h, 120px) + 4px);
+  }
+
+  .is-ride .where {
+    bottom: calc(var(--cockpit-h, 120px) + 156px);
+  }
+
+  .fh-tel {
+    bottom: calc(var(--cockpit-h, 120px) + 180px);
+  }
+}
+
+/* a low window (a laptop): the corners give up some size to the road */
+@media (max-height: 760px) {
+  .fh-speedo {
+    width: 210px;
+    height: 210px;
+  }
+
+  .fh-gear {
+    font-size: 72px;
+  }
+
+  .fh-speed b {
+    font-size: 40px;
+  }
+
+  .is-ride .map {
+    width: 184px;
+  }
+
+  .is-ride .where {
+    bottom: calc(var(--pad) * 0.6 + 204px);
+  }
+
+  .fh-tel {
+    bottom: calc(var(--pad) * 0.6 + 222px);
+  }
+}
+
+/* --- The big map (M): the whole city, a list of places, the route ----------------------------- */
+.mapview {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  background: #0c0d10;
+  pointer-events: auto;
+}
+
+.mapview[hidden] {
+  display: none;
+}
+
+.mapview__canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.mapview__side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 20px;
+  border-left: 1px solid var(--line);
+  background: rgba(14, 16, 20, 0.96);
+  overflow: auto;
+}
+
+.mapview__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.mapview__lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+
+.mapview__places {
+  display: grid;
+  gap: 6px;
+}
+
+.mapview__place {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.mapview__place:hover {
+  border-color: var(--route);
+  background: rgba(47, 123, 255, 0.12);
+}
+
+.mapview__route {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(47, 123, 255, 0.16);
+  border: 1px solid rgba(47, 123, 255, 0.55);
+}
+
+.mapview__route[hidden] {
+  display: none;
+}
+
+.mapview__route b {
+  font-family: var(--font-display);
+  font-size: 18px;
+  letter-spacing: 0.06em;
+}
+
+.mapview__route span {
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.mapview__clear,
+.mapview__close {
+  min-height: 44px;
+  border-radius: 12px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mapview__clear {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-dim);
+}
+
+.mapview__clear[hidden] {
+  display: none;
+}
+
+.mapview__close {
+  margin-top: auto;
+  border: 0;
+  background: var(--accent);
+  color: #160702;
+}
+
+.mapview__hint {
+  position: absolute;
+  left: 20px;
+  top: 16px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(10, 12, 16, 0.75);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+  pointer-events: none;
+}
+
+@media (max-width: 899px) {
+  .mapview {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+
+  .mapview__side {
+    max-height: 42vh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }

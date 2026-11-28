@@ -27,6 +27,7 @@ export class Drivetrain {
     this.gear = 0; // 0 = neutral
     this.throttle = 0; // driver input 0..1
     this.brake = 0;
+    this.clutch = false; // the pedal held down: the engine runs free of the wheels
     this.speed = 0; // m/s at the tyre
     this.spin = 0; // m/s the driven tyres turn faster than the road (wheelspin, street drift)
     this.load = 0; // smoothed engine load for the sound, 0..1
@@ -166,7 +167,7 @@ export class Drivetrain {
     this.limiting = this._limiterCut > 0;
 
     // Shift in progress: clutch open, power cut, revs move to the next gear's speed.
-    let clutchOpen = this.gear === 0;
+    let clutchOpen = this.gear === 0 || this.clutch;
     if (this._shift) {
       const sh = this._shift;
       sh.t += dt;
@@ -174,7 +175,7 @@ export class Drivetrain {
       if (sh.t >= sh.duration) {
         this.gear = sh.to;
         this._shift = null;
-        clutchOpen = this.gear === 0;
+        clutchOpen = this.gear === 0 || this.clutch;
         this.onEvent?.('gear', { gear: this.gear });
       }
     }
