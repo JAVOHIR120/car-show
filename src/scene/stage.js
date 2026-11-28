@@ -183,9 +183,11 @@ export class Stage {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
     const { left, right, top, bottom } = this._insets;
-    // On the street the picture fills the window: nothing is being kept clear of the panels.
+    // On the street the picture fills the window; it is only raised so that the car, which the
+    // camera keeps low in the frame, stands above the dial (by a sixth of the height at most:
+    // the sky and the street ahead keep their share).
     const dx = this.ride ? 0 : Math.round((left - right) / 2);
-    const dy = this.ride ? 0 : Math.round((bottom - top) / 2);
+    const dy = this.ride ? Math.round(Math.min(bottom / 2, h * 0.16)) : Math.round((bottom - top) / 2);
     if (dx !== 0 || dy !== 0) {
       // Keep the lens, move the principal point: the car shifts without perspective distortion.
       this.camera.setViewOffset(w, h, -dx, dy, w, h);

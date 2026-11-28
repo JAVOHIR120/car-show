@@ -578,7 +578,11 @@ export class Hud {
    * the chips are see-through, so they count for only part of their width.
    */
   insets() {
-    if (this.mode === 'ride') return { left: 0, right: 0, top: 0, bottom: 0 };
+    if (this.mode === 'ride') {
+      // On the street only the dial matters: the car is kept above it.
+      const dial = document.getElementById('cluster')?.getBoundingClientRect();
+      return { left: 0, right: 0, top: 0, bottom: dial ? Math.max(0, Math.round(window.innerHeight - dial.top)) : 0 };
+    }
     const W = window.innerWidth;
     const H = window.innerHeight;
     const cockpit = this.dom.cockpit.getBoundingClientRect();
