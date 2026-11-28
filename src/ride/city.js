@@ -1677,7 +1677,8 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       for (const i of cell.trees) {
         const size = data.trees[i + 2];
         const r = rnd(i, 7);
-        byShape[size === 5 ? 0 : size === 4 ? 4 : size === 3 ? 3 : size === 2 ? (r < 0.3 ? 2 : 0) : size === 1 ? (r < 0.4 ? 0 : 1) : 1].push(i);
+        // early spring: plane trees mostly bare (shape 0), some opening their leaves (5)
+        byShape[size === 5 ? 0 : size === 4 ? 4 : size === 3 ? 3 : size === 2 ? (r < 0.25 ? 2 : r < 0.7 ? 0 : 5) : size === 1 ? (r < 0.2 ? 0 : r < 0.4 ? 5 : 1) : 1].push(i);
       }
       for (let shape = 0; shape < byShape.length; shape++) {
         const list = byShape[shape];
@@ -1701,7 +1702,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
           sub[k] = subOf(cell, data.trees[i], data.trees[i + 1]);
         });
         const make = (g, layer, cast, receive) => {
-          const m = new InstancedMesh(g, kit.material, n);
+          const m = new InstancedMesh(g, kit.materials[shape], n);
           m.instanceColor = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
           m.count = 0;
           m.visible = false;

@@ -765,6 +765,9 @@ export function installDevTools(app) {
     const cam = stage.camera;
     const view = cam.view?.enabled ? { ...cam.view } : null;
     cam.clearViewOffset();
+    // the picture's own shape (the live view may have reset the camera to the window's)
+    cam.aspect = stage.canvas.width / stage.canvas.height;
+    cam.updateProjectionMatrix();
     stage.renderNow();
     stage.renderNow(); // the first pass of a new view also fills the shadow map
     const out = await snap(name);

@@ -794,7 +794,8 @@ for (const a of areas) {
           const z = a[1] + dz * along + dx * off * s;
           if (!inPark(x, z) || !freeSpot(x, z, 1.4, r)) continue;
           const pick = rnd(r.id, trees.length + 3);
-          plant(x, z, pick < 0.12 ? 3 : pick < 0.8 ? 2 : 1, 5.5);
+          // young trees along the alleys, with old plane trees among them
+          plant(x, z, pick < 0.12 ? 3 : pick < 0.55 ? 1 : 2, 5.5);
         }
       }
       along -= len;

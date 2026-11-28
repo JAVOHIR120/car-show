@@ -96,6 +96,9 @@ paid product). To use the site commercially, remove `registan.glb`, `bibixonim.g
   with its sign (`File:University Avenue alley 122.jpg`). Two paths across the statue's lawn, the
   footway round it and a lane across the institute's end are left out: the photographs show
   none there.
+- The season is early spring, as in those photographs (March and April): plane trees and poplars
+  bare (a crown of drawn twigs on their limbs), some plane trees and the smaller broadleaf trees in
+  first light leaf, conifers and clipped street balls green.
 
 ### Monuments: real photogrammetry scans
 
