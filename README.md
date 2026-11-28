@@ -90,6 +90,11 @@ What keeps it smooth:
   shadow map, no wheel blur copies; a frame-time watch lowers the pixel density further when
   frames run slower than 30 a second.
 
+On a discrete card the ride is finished like a photograph (`src/ride/post.js`): ground-truth
+ambient occlusion from the depth buffer, a faint bloom, a colour grade with vignette and grain,
+and the AgX tone curve (about 2 ms on the RTX 3050). Built-in graphics draw straight to the
+screen with the same AgX curve.
+
 Measured on 2026-11-28 on this laptop: Chrome on the Intel UHD went from 55 ms a frame to
 about 25 ms; on the RTX 3050, median frame 7 ms while driving, no frame over 35 ms on built
 streets. (Chrome on a laptop with two graphics chips runs on the weak one unless told otherwise:

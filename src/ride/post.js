@@ -1,0 +1,103 @@
+// The street seen through a camera rather than drawn: after the scene is rendered (in linear
+// light, half-float, four samples per pixel) come the soft shadow of everything near everything
+// else (ground-truth ambient occlusion: the foot of a wall, the kerb, under the eaves and the
+// trees), a faint glow round the brightest light, a colour grade with a vignette and a little
+// grain, and last the tone curve (AgX: highlights roll off like film instead of clipping).
+// Only on a discrete graphics card: on built-in graphics the ride draws straight to the screen.
+import { DepthTexture, HalfFloatType, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/** Colour grade in linear light, before the tone curve. */
+const Grade = {
+  name: 'Grade',
+  uniforms: {
+    tDiffuse: { value: null },
+    saturation: { value: 0.84 },
+    tint: { value: new Vector3(1.03, 1.0, 0.94) }, // the warm, dusty light of a Samarkand summer
+    vignette: { value: 0.34 },
+    grain: { value: 0.014 },
+    seed: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float saturation;
+    uniform vec3 tint;
+    uniform float vignette;
+    uniform float grain;
+    uniform float seed;
+    varying vec2 vUv;
+    float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) + seed ) * 43758.5453 ); }
+    void main() {
+      vec4 c = texture2D( tDiffuse, vUv );
+      float l = dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+      c.rgb = max( mix( vec3( l ), c.rgb, saturation ), 0.0 ) * tint;
+      vec2 d = vUv - 0.5;
+      c.rgb *= 1.0 - vignette * dot( d, d ) * 2.0;
+      c.rgb *= 1.0 + ( hash( vUv * 1024.0 ) - 0.5 ) * grain;
+      gl_FragColor = c;
+    }`,
+};
+
+/**
+ * @param {import('three').WebGLRenderer} renderer
+ * @param {import('three').Scene} scene
+ * @param {import('three').Camera} camera
+ */
+export function createPost(renderer, scene, camera) {
+  const size = renderer.getDrawingBufferSize(new Vector2());
+  let w = size.x;
+  let h = size.y;
+  const target = new WebGLRenderTarget(w, h, { type: HalfFloatType, samples: 4 });
+  target.depthTexture = new DepthTexture(w, h);
+  const composer = new EffectComposer(renderer, target);
+  composer.setPixelRatio(1);
+  composer.setSize(w, h);
+
+  const scenePass = new RenderPass(scene, camera);
+  // radius in metres: a wall darkens the ground for a metre or two, a kerb for a hand
+  const ao = new GTAOPass(scene, camera, w, h, { depthTexture: target.depthTexture }, { radius: 2.2, distanceExponent: 1.4, thickness: 3, scale: 1.6, samples: 12, distanceFallOff: 1 });
+  ao.blendIntensity = 1;
+  const glow = new UnrealBloomPass(new Vector2(w / 2, h / 2), 0.1, 0.5, 1.5);
+  const grade = new ShaderPass(Grade);
+  const output = new OutputPass();
+  for (const pass of [scenePass, ao, glow, grade, output]) composer.addPass(pass);
+  const now = new Vector2();
+
+  return {
+    composer,
+    ao,
+    grade,
+    render() {
+      renderer.getDrawingBufferSize(now);
+      if (now.x !== w || now.y !== h) {
+        w = now.x;
+        h = now.y;
+        composer.setSize(w, h);
+      }
+      // the scene is drawn into whichever buffer is the read buffer this frame: its depth
+      const depth = composer.readBuffer.depthTexture;
+      ao.gtaoMaterial.uniforms.tDepth.value = depth;
+      ao.pdMaterial.uniforms.tDepth.value = depth;
+      grade.uniforms.seed.value = (grade.uniforms.seed.value + 0.618) % 16;
+      composer.render();
+    },
+    dispose() {
+      composer.dispose();
+      ao.dispose();
+      glow.dispose();
+      output.dispose();
+      target.dispose();
+    },
+  };
+}

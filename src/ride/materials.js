@@ -11,7 +11,7 @@ const FILES = {
   plaza: { map: 'plaza_d', normalMap: 'plaza_n' },
   ground: { map: 'ground_d', normalMap: 'ground_n' },
   grass: { map: 'grass_d' },
-  wall: { map: 'wall_d' },
+  wall: { map: 'wall_d', normalMap: 'wall_n' },
   brick: { map: 'brick_d', normalMap: 'brick_n' },
   // profiled steel, grey: every roof takes its own paint as a vertex colour
   roof: { map: 'metal_d', normalMap: 'metal_n' },

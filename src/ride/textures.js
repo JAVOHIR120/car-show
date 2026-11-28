@@ -110,8 +110,10 @@ function bricks(ctx, w, h, rows, perRow, colors = TAN, mortar = '#a58c69') {
  * @param {CanvasImageSource|null} plaster a photograph of plaster, the ground of every facade
  * @param {number} size the facade sheets, pixels across (four bays)
  * @param {CanvasImageSource|null} brick a photograph of brick, for the brick-faced sheets
+ * @param {CanvasImageSource|null} brickNormal the brick's normal map
+ * @param {CanvasImageSource|null} plasterNormal the plaster's normal map
  */
-export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick = null) {
+export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick = null, brickNormal = null, plasterNormal = null) {
   _seed = 20261128;
   const opt = { anisotropy };
   const T = {};
@@ -126,6 +128,10 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
     const k = c / 256; // the drawing below is laid out for a bay of 256 pixels
     const [cv, x] = canvas(size, size);
     const [rc, rx] = canvas(size, size);
+    // relief: the brick's or the plaster's own normal map under the wall, flat under the features
+    const [nc, nx] = canvas(size, size);
+    nx.fillStyle = 'rgb(128,128,255)';
+    nx.fillRect(0, 0, size, size);
     x.fillStyle = house ? '#eeeae2' : '#e9e5dd';
     x.fillRect(0, 0, size, size);
     if (brickImg) {
@@ -134,11 +140,13 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
       const bw = (2 / (house ? 3.6 : 3.3)) * c;
       const bh = (2 / 3.1) * c;
       for (let yy = 0; yy < size; yy += bh) for (let xx = 0; xx < size; xx += bw) x.drawImage(brickImg, xx, yy, bw + 0.5, bh + 0.5);
+      if (brickNormal) for (let yy = 0; yy < size; yy += bh) for (let xx = 0; xx < size; xx += bw) nx.drawImage(brickNormal, xx, yy, bw + 0.5, bh + 0.5);
     } else if (plaster) {
       // a photograph of real plaster, lifted towards white so each building can take its own colour
       x.drawImage(plaster, 0, 0, size, size);
       x.fillStyle = 'rgba(255,255,255,0.64)';
       x.fillRect(0, 0, size, size);
+      if (plasterNormal) for (let yy = 0; yy < size; yy += c * 2) for (let xx = 0; xx < size; xx += c * 2) nx.drawImage(plasterNormal, xx, yy, c * 2 + 0.5, c * 2 + 0.5);
     }
     blotches(x, size, size, brickImg ? 14 : 30, ['#d8d2c6', '#f7f4ee'], [30 * k, 110 * k], 0.16);
     grain(x, size, size, Math.round(6400 * k * k * 4), ['#cfc8ba', '#ffffff', '#bdb5a6'], [1, 2], [0.04, 0.14]);
@@ -261,7 +269,28 @@ export function makeTextures(anisotropy = 8, plaster = null, size = 1024, brick 
         else windowAt(false);
       }
     }
-    return { map: texture(cv, opt), rough: texture(rc, { srgb: false, anisotropy }) };
+    // the features (windows, doors, frames, balconies) are marked in the roughness picture: flat there
+    const marks = rx.getImageData(0, 0, size, size).data;
+    const relief = nx.getImageData(0, 0, size, size);
+    for (let i = 0; i < marks.length; i += 4) {
+      if (marks[i + 1] !== 236) {
+        relief.data[i] = 128;
+        relief.data[i + 1] = 128;
+        relief.data[i + 2] = 255;
+      }
+    }
+    nx.putImageData(relief, 0, 0);
+    // weathering: rain-washed streaks down the wall and grime along its foot
+    for (let i = 0; i < 26; i++) {
+      const sx = rand() * size;
+      const g = x.createLinearGradient(0, rand() * size * 0.6, 0, size);
+      g.addColorStop(0, 'rgba(70,62,52,0)');
+      g.addColorStop(0.5, 'rgba(70,62,52,0.07)');
+      g.addColorStop(1, 'rgba(70,62,52,0)');
+      x.fillStyle = g;
+      x.fillRect(sx, 0, 4 + rand() * 18, size);
+    }
+    return { map: texture(cv, opt), rough: texture(rc, { srgb: false, anisotropy }), normal: texture(nc, { srgb: false, anisotropy }) };
   };
   T.house = facade('house');
   T.block = facade('block');

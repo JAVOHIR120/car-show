@@ -206,15 +206,30 @@ function crownCards(shape, seed) {
   const [cy, rw, rh] = shape.crown;
   const out = [];
   const n = Math.round(shape.cards * LOD[0].cards);
-  for (let i = 0; i < n; i++) {
-    // a point in the crown, mostly near its surface, a little more on top than underneath
+  // A real crown is clumps of foliage on its branches, with sky between them: the cards gather
+  // round a few clump centres near the crown's surface instead of filling it evenly.
+  const K = shape.limbs ? 9 : 7;
+  const clumps = [];
+  for (let k = 0; k < K; k++) {
     let d;
     do {
       d = [rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1];
-    } while (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 1 || d[1] < -0.55);
+    } while (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 1 || d[1] < -0.4);
     const dl = Math.hypot(...d) || 1;
+    const depth = 0.55 + 0.3 * rand();
+    clumps.push([(d[0] / dl) * depth, (d[1] / dl) * depth, (d[2] / dl) * depth, 0.32 + rand() * 0.16]);
+  }
+  for (let i = 0; i < n; i++) {
+    const cl = clumps[Math.floor(rand() * K)];
+    let o;
+    do {
+      o = [rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1];
+    } while (o[0] * o[0] + o[1] * o[1] + o[2] * o[2] > 1);
+    // in the crown's own units (a unit sphere), then out to its shape
+    let d = [cl[0] + o[0] * cl[3], cl[1] + o[1] * cl[3] * 0.8, cl[2] + o[2] * cl[3]];
+    const dl = Math.hypot(...d) || 1;
+    const depth = Math.min(1, dl);
     d = d.map((q) => q / dl);
-    const depth = 0.5 + 0.5 * Math.sqrt(rand());
     const c = [d[0] * rw * depth, cy + d[1] * rh * depth, d[2] * rw * depth];
     // the card lies across a direction near the outward one
     let face = [d[0] + (rand() - 0.5) * 1.3, d[1] + (rand() - 0.5) * 1.3, d[2] + (rand() - 0.5) * 1.3];

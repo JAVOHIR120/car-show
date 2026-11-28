@@ -1,7 +1,8 @@
 // The ride: the car leaves the show floor and drives through Samarkand. This file switches the
 // stage between the two worlds and runs the drive: the driver's inputs, an automatic gearbox on
 // top of the show floor's drivetrain, the car on the street, the camera behind it, the map.
-import { MathUtils, Scene, Vector3, WebGLRenderTarget } from 'three';
+import { AgXToneMapping, MathUtils, Scene, Vector3, WebGLRenderTarget } from 'three';
+import { createPost } from './post.js';
 import { assetUrl } from '../assetUrl.js';
 import { loadCity } from './cityData.js';
 import { buildCity, VIEW_LAYER } from './city.js';
@@ -123,6 +124,7 @@ export class Ride {
       environmentIntensity: scene.environmentIntensity,
       fog: scene.fog,
       exposure: renderer.toneMappingExposure,
+      toneMapping: renderer.toneMapping,
       shadowAuto: renderer.shadowMap.autoUpdate,
       fov: camera.fov,
       near: camera.near,
@@ -141,7 +143,13 @@ export class Ride {
     scene.environment = city.sky.environment;
     scene.environmentIntensity = 1;
     scene.fog = city.fog;
+    // AgX: highlights roll off like film; the show floor keeps its neutral curve for the paint
+    renderer.toneMapping = AgXToneMapping;
     renderer.toneMappingExposure = EXPOSURE;
+    if (!stage.gpuWeak && stage.quality === 'high') {
+      this.post ??= createPost(renderer, scene, camera);
+      stage.post = this.post;
+    }
     renderer.shadowMap.autoUpdate = true;
     camera.near = 0.3;
     camera.far = 3200;
@@ -203,6 +211,8 @@ export class Ride {
     scene.environmentIntensity = s.environmentIntensity;
     scene.fog = s.fog;
     renderer.toneMappingExposure = s.exposure;
+    renderer.toneMapping = s.toneMapping;
+    stage.post = null;
     renderer.shadowMap.autoUpdate = s.shadowAuto;
     renderer.shadowMap.needsUpdate = true;
     camera.fov = s.fov;

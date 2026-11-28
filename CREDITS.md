@@ -107,7 +107,7 @@ cropped to the block each one stands in, shown without added light.
 
 - Sky and daylight: "Kloofendal 48d Partly Cloudy (Pure Sky)" HDRI.
 - Ground surfaces: "Asphalt 04", "Asphalt 02", "Concrete Pavers 02", "Rectangular Paving",
-  "Gravelly Sand", "Leafy Grass". Walls: "Beige Wall 002", "Yellow Brick". Roofs: "Box Profile
+  "Gravelly Sand", "Leafy Grass". Walls: "Beige Wall 002" (colour and relief), "Yellow Brick" (colour and relief). Roofs: "Box Profile
   Metal Sheet" (made grey, so each roof takes its own paint).
 - Tree leaves: the leaf photographs of "Tree Small 02".
 

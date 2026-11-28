@@ -30,6 +30,7 @@ import {
   PMREMGenerator,
   Quaternion,
   Sphere,
+  Vector2,
   Vector3,
 } from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -75,17 +76,17 @@ const GARDEN_WALL = new Color('#d6cab3');
 const CITY_WALL = new Color('#b89a6c');
 const WHITE = new Color('#ffffff');
 // real asphalt, a shade apart by the class of road (fresh on the main streets, bleached in the lanes)
-const ASPHALT_TINT = [new Color(0.8, 0.8, 0.82), new Color(0.84, 0.84, 0.85), new Color(0.92, 0.92, 0.92), WHITE, new Color(1, 0.98, 0.95)];
+const ASPHALT_TINT = [new Color(0.44, 0.44, 0.46), new Color(0.48, 0.48, 0.49), new Color(0.54, 0.54, 0.54), new Color(0.62, 0.62, 0.61), new Color(0.68, 0.67, 0.64)];
 const GREEN = { [AREA.park]: new Color('#ffffff'), [AREA.wood]: new Color('#b9c79a'), [AREA.pitch]: new Color('#d8f0b0'), [AREA.grave]: new Color('#e6e0c0') };
 const PAINT = new Color('#ecebe4');
 // courtyard walls: whitewash, cream, clay, bare render; and the painted steel of their gates
 const YARD_WALL = colors(['#efe9dc', '#e4d8c0', '#d9c8a8', '#c9b796', '#e8e2d6', '#cfc9be', '#dfd0b2', '#f3efe6']);
-const GATE = colors(['#3d6aa8', '#2f7f8c', '#4c8a5e', '#7a5236', '#8a3d32', '#c9ccd0', '#5b6770', '#2f5d8f']);
+const GATE = colors(['#4b6a8f', '#3f7078', '#5a7a5e', '#6e5442', '#7a4a40', '#b9bcbf', '#5f676d', '#465f7d']);
 const CANOPY = new Color('#8a8479');
 // brick-faced buildings keep the brick's own colour, a shade apart
 const BRICK_TINT = colors(['#ffffff', '#f6efe4', '#efe6d8', '#fbf4ea', '#e9dfd0']);
 // painted profiled steel: the roofs of Samarkand (green, blue, red-brown, plain galvanised)
-const ROOF_METAL = colors(['#4f8c5c', '#3f8a55', '#3d6fa6', '#4a7fb8', '#9b4a34', '#8a3f2e', '#c8ccd0', '#b3b8bd', '#3f9696']);
+const ROOF_METAL = colors(['#5d8a64', '#4f7f5c', '#4f7097', '#5b7ea3', '#8e5442', '#7d4a3a', '#c3c6c9', '#a9adb1', '#4f8585']);
 // the yellow gas pipe that runs along every street wall and arches over every gate
 const GAS = new Color('#e3b51f');
 const BALCONY = colors(['#ece9e2', '#d8dfe7', '#d3dccf', '#e8dfcf', '#cbd5df', '#f2f0ea', '#e3d2bd']);
@@ -139,6 +140,33 @@ function slab(batch, ax, az, bx, bz, y0, y1, thick, col, { tile = 3, uv = null, 
   }
 }
 
+/**
+ * Shade a flat layer by where it lies in the world: `body` runs after the map is applied, with
+ * vGround (world x, z) and gNoise (value noise) at hand.
+ */
+function worldShader(mat, key, body, uniforms = {}, decl = '') {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGround = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+${decl}
+varying vec2 vGround;
+float gHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float gNoise( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( gHash( i ), gHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( gHash( i + vec2( 0.0, 1.0 ) ), gHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}`,
+      )
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${body}`);
+  };
+  mat.customProgramCacheKey = () => key;
+}
+
 /** A square bar between two points (a pipe, a bracket): four sides, half width r. */
 function beam(batch, a, b, r, col) {
   const dx = b[0] - a[0];
@@ -171,7 +199,7 @@ function beam(batch, a, b, r, col) {
  * Balconies of a block of flats: on every storey above the ground floor, on about a third of
  * the bays, a slab with a parapet; half of them glazed in, as most are.
  */
-function balconies(batch, ring, top, storey, bay, seed) {
+function balconies(batch, glass, ring, top, storey, bay, seed) {
   const n = ring.length / 2;
   const sign = ringArea(ring) > 0 ? 1 : -1;
   const storeys = Math.max(1, Math.round(top / storey));
@@ -212,9 +240,9 @@ function balconies(batch, ring, top, storey, bay, seed) {
         slab(batch, w1x, w1z, f1x, f1z, y, y + 1.05, 0.08, col);
         if (glazed && s < storeys) {
           const g = Math.min(sh - 1.2, 1.5);
-          slab(batch, f0x, f0z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
-          slab(batch, w0x, w0z, f0x, f0z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
-          slab(batch, w1x, w1z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(glass, f0x, f0z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(glass, w0x, w0z, f0x, f0z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
+          slab(glass, w1x, w1z, f1x, f1z, y + 1.05, y + 1.05 + g, 0.05, BALCONY_GLASS);
           slab(batch, m0x, m0z, m1x, m1z, y + 1.05 + g, y + 1.17 + g, depth, col, { under: true });
         }
       }
@@ -403,7 +431,7 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
   const DROP = BUILD + CELL * 0.8;
   const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), high ? 16 : 4);
   const [S, kit] = await Promise.all([loadSurfaces(anisotropy), makeTreeKit(anisotropy)]);
-  const T = makeTextures(anisotropy, S.wall.map.image, high ? 1024 : 512, S.brick.map.image);
+  const T = makeTextures(anisotropy, S.wall.map.image, high ? 1024 : 512, S.brick.map.image, S.brick.normalMap.image, S.wall.normalMap.image);
   const group = new Group();
   group.name = 'samarkand';
   const disposables = [kit];
@@ -455,6 +483,10 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     );
   };
   LAYERS.paint.mat.customProgramCacheKey = () => 'road-paint';
+  // asphalt is never one even grey: repairs, wear, oil, laid by a noise in world space
+  for (const [name, key] of [['asphalt', 'asphalt-wear'], ['lane', 'lane-wear']]) {
+    worldShader(LAYERS[name].mat, key, 'float aN = gNoise( vGround * 0.045 ) * 0.6 + gNoise( vGround * 0.19 ) * 0.4;\ndiffuseColor.rgb *= 0.62 + 0.62 * aN;');
+  }
   // the kerb's light strip likewise, into the grey between asphalt and pavement
   LAYERS.kerb.mat.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -463,7 +495,7 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     );
   };
   LAYERS.kerb.mat.customProgramCacheKey = () => 'road-kerb';
-  const wallMat = (t) => own(new MeshStandardMaterial({ map: t.map, roughnessMap: t.rough, metalnessMap: t.rough, roughness: 1, metalness: 1, vertexColors: true }));
+  const wallMat = (t) => own(new MeshStandardMaterial({ map: t.map, roughnessMap: t.rough, metalnessMap: t.rough, normalMap: t.normal, normalScale: new Vector2(0.9, 0.9), roughness: 1, metalness: 1, vertexColors: true }));
   const SOLIDS = {
     house: wallMat(T.house),
     block: wallMat(T.block),
@@ -471,7 +503,7 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     blockBrick: wallMat(T.blockBrick),
     roof: own(new MeshStandardMaterial({ vertexColors: true, roughness: 0.74 })),
     hip: own(new MeshStandardMaterial({ ...S.roof, vertexColors: true, roughness: 0.52 })),
-    yard: own(new MeshStandardMaterial({ map: T.plaster, vertexColors: true, roughness: 0.95 })),
+    yard: own(new MeshStandardMaterial({ map: T.plaster, normalMap: S.wall.normalMap, vertexColors: true, roughness: 0.95 })),
     yardBrick: own(new MeshStandardMaterial({ ...S.brick, vertexColors: true, roughness: 0.92 })),
     gate: own(new MeshStandardMaterial({ map: T.gate, vertexColors: true, roughness: 0.5, metalness: 0.35 })),
   };
@@ -492,33 +524,16 @@ export async function buildCity({ renderer, data, quality, weak = false, onProgr
     const earth = own(new MeshStandardMaterial({ ...S.ground, roughness: 0.97, color: '#e2dccf' }));
     // bare earth broken by patches of dry grass, laid by a noise in world space (one sand colour
     // everywhere read as a desert)
-    earth.onBeforeCompile = (shader) => {
-      shader.uniforms.grassMap = { value: S.grass.map };
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGround = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-uniform sampler2D grassMap;
-varying vec2 vGround;
-float gHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-float gNoise( vec2 p ) {
-  vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
-  return mix( mix( gHash( i ), gHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( gHash( i + vec2( 0.0, 1.0 ) ), gHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-}`,
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
-float gN = gNoise( vGround * 0.031 ) * 0.55 + gNoise( vGround * 0.093 ) * 0.3 + gNoise( vGround * 0.41 ) * 0.15;
+    worldShader(
+      earth,
+      'earth',
+      `float gN = gNoise( vGround * 0.031 ) * 0.55 + gNoise( vGround * 0.093 ) * 0.3 + gNoise( vGround * 0.41 ) * 0.15;
 float gW = smoothstep( 0.44, 0.62, gN );
 vec3 gC = texture2D( grassMap, vGround / 6.0 ).rgb * vec3( 0.95, 0.92, 0.6 );
 diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
-        );
-    };
-    earth.customProgramCacheKey = () => 'earth';
+      { grassMap: { value: S.grass.map } },
+      'uniform sampler2D grassMap;',
+    );
     addStatic(sheet.mesh(earth, { name: 'ground' }));
     // The rim of a scan. Under the scan lies a floor of dark earth (a drone sees no ground under
     // a tree, so the scan has gaps there), and round it runs a low stone kerb from that floor
@@ -858,7 +873,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, gC, gW * 0.88 );`,
       const opt = { bay: homely ? 3.6 : 3.3, storey: 3.1, col, seed: bd.seed };
       facadeWalls(batch, bd.outer, eaves, opt);
       for (const h of bd.holes) facadeWalls(batch, h, eaves, { ...opt, solidInside: false });
-      if (bd.kind === BUILDING.block && bd.h > 8) balconies(B.roof, bd.outer, eaves, 3.1, 3.3, bd.seed);
+      if (bd.kind === BUILDING.block && bd.h > 8) balconies(B.yard, B.roof, bd.outer, eaves, 3.1, 3.3, bd.seed);
       if (hip) hipRoof(B.hip, bd.outer, eaves, rise, ROOF_METAL[Math.floor(rnd(bd.seed, 4) * ROOF_METAL.length)]);
       else polygon(B.roof, bd.outer, bd.holes, bd.h, 1, ROOF_FLAT[Math.floor(rnd(bd.seed, 5) * ROOF_FLAT.length)]);
     }

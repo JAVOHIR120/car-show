@@ -69,6 +69,8 @@ export class Stage {
     this.gpuWeak = /intel|uhd|iris|mali|adreno|powervr|videocore|radeon\(tm\) graphics|vega \d+ graphics|apple gpu|swiftshader|llvmpipe|software|basic render/i.test(gpu);
     // the ride may hold the picture below the screen's own pixel density (see Ride)
     this.pixelCap = Infinity;
+    // the street ride's own finishing passes (src/ride/post.js), when the card can carry them
+    this.post = null;
     // Wheel motion blur: sub-frame copies per spinning wheel (`?blur=1|2|4|8|16` overrides).
     const blur = Number(new URLSearchParams(window.location.search).get('blur'));
     this.blurCopies = blur || (this.quality === 'high' ? 8 : 1);
@@ -245,7 +247,7 @@ export class Stage {
     }
     this.ride?.afterCar(dt);
     if (active || this._needsRender) {
-      this.renderer.render(this.scene, this.camera);
+      this._draw();
       this._needsRender = false;
     }
   }
@@ -267,6 +269,11 @@ export class Stage {
     load.slow = 0;
   }
 
+  _draw() {
+    if (this.post && this.ride) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
   /** Hold the picture at or below this pixel density (Infinity: the screen's own). */
   setPixelCap(cap) {
     if (cap === this.pixelCap) return;
@@ -276,7 +283,7 @@ export class Stage {
 
   /** Draw one frame right now (used by captures and after state jumps). */
   renderNow() {
-    this.renderer.render(this.scene, this.camera);
+    this._draw();
     this._needsRender = false;
   }
 
