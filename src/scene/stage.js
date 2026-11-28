@@ -80,6 +80,7 @@ export class Stage {
     this.car = null;
     this.env = null;
     this.onFrame = null; // (dt) => physical state for the car
+    this.ride = null; // the street ride, while the car is out of the hall (it owns the camera then)
     this._needsRender = true;
     this._running = false;
     this._insets = { left: 0, right: 0, top: 0, bottom: 0 };
@@ -182,8 +183,9 @@ export class Stage {
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
     const { left, right, top, bottom } = this._insets;
-    const dx = Math.round((left - right) / 2);
-    const dy = Math.round((bottom - top) / 2);
+    // On the street the picture fills the window: nothing is being kept clear of the panels.
+    const dx = this.ride ? 0 : Math.round((left - right) / 2);
+    const dy = this.ride ? 0 : Math.round((bottom - top) / 2);
     if (dx !== 0 || dy !== 0) {
       // Keep the lens, move the principal point: the car shifts without perspective distortion.
       this.camera.setViewOffset(w, h, -dx, dy, w, h);
@@ -221,8 +223,11 @@ export class Stage {
     // so the tachometer stays locked to the sound even when frames are slow.
     const real = Math.min(this.timer.getDelta(), MAX_REAL_DT);
     const dt = Math.min(real, MAX_DT);
-    this.rig.update(dt);
-    let active = this.rig.busy;
+    let active = true; // the street is always in motion
+    if (!this.ride) {
+      this.rig.update(dt);
+      active = this.rig.busy;
+    }
     if (this.car && this.onFrame) {
       const state = this.onFrame(real);
       state.viewer = this.camera.position;
@@ -230,6 +235,7 @@ export class Stage {
       if (this.car.update(dt, state, this.reducedMotion)) active = true;
       this._watchBlurCost(real);
     }
+    this.ride?.afterCar(dt);
     if (active || this._needsRender) {
       this.renderer.render(this.scene, this.camera);
       this._needsRender = false;

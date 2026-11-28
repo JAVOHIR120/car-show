@@ -17,12 +17,13 @@ function snapPlugin() {
         }
         const url = new URL(req.url, 'http://localhost');
         const name = (url.searchParams.get('name') || 'snap').replace(/[^a-z0-9_-]/gi, '_');
+        const ext = ['png', 'json', 'bin'].includes(url.searchParams.get('ext')) ? url.searchParams.get('ext') : 'png';
         const chunks = [];
         req.on('data', (c) => chunks.push(c));
         req.on('end', () => {
           const dir = join(server.config.root, '_snaps');
           mkdirSync(dir, { recursive: true });
-          const file = join(dir, `${name}.png`);
+          const file = join(dir, `${name}.${ext}`);
           writeFileSync(file, Buffer.concat(chunks));
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ file }));

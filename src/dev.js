@@ -747,8 +747,431 @@ export function installDevTools(app) {
     return out;
   }
 
+  /** Open the street ride without the interface (checks and captures). */
+  async function ride() {
+    const t0 = performance.now();
+    if (!app.ride?.active) await app.toggleRide();
+    const built = Math.round(performance.now() - t0);
+    stage.renderNow();
+    const r = stage.renderer.info;
+    return { builtMs: built, ...app.ride.city.stats, calls: r.render.calls, drawnTriangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures };
+  }
+
+  /** Camera by hand on the street: eye and look-at in metres, then a capture. */
+  async function rideShot(name, eye, look, fov) {
+    app.ride.setCamera(eye, look, fov);
+    stage.renderNow();
+    stage.renderNow(); // the first pass of a new view also fills the shadow map
+    return snap(name);
+  }
+
+  /**
+   * Bring a scan into the street scene as it comes (no fitting), hide the drawn city, and say
+   * how large it is: the first look at a new scan.
+   */
+  async function scanLook(id = 'registan', lit = false) {
+    const THREE = await import('three');
+    const { SCANS, loadScan } = await import('./ride/scans.js');
+    const scan = SCANS.find((x) => x.id === id);
+    if (app._scan) app._scan.root.removeFromParent();
+    app._scan = await loadScan(stage.loader, { ...scan, scale: 1, turn: 0, x: 0, y: 0, z: 0, pivot: [0, 0], tiltX: 0, tiltZ: 0, lift: 0 }, { lit, crop: false });
+    stage.scene.add(app._scan.root);
+    const box = new THREE.Box3().setFromObject(app._scan.root);
+    return { min: box.min.toArray().map((v) => +v.toFixed(2)), max: box.max.toArray().map((v) => +v.toFixed(2)), size: box.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)) };
+  }
+
+  /**
+   * Fit the scan loaded by scanLook to the map: find its towers and domes (the high points),
+   * and the turn, scale and shift that lay them on the mapped minarets and domes around
+   * (cx, cz). Tries every turn and scale in a range and lets the pairs vote for the shift.
+   * @returns the transform for SCANS, with how many points agreed and how closely
+   */
+  async function fitScan(cx = 0, cz = -20, radius = 220, realTop = 33) {
+    const THREE = await import('three');
+    const root = app._scan.root;
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const G = 640;
+    const sx = (box.max.x - box.min.x) / G;
+    const sz = (box.max.z - box.min.z) / G;
+    const height = new Float32Array(G * G).fill(-1e9);
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const ix = Math.min(G - 1, Math.floor((v.x - box.min.x) / sx));
+        const iz = Math.min(G - 1, Math.floor((v.z - box.min.z) / sz));
+        if (v.y > height[ix + iz * G]) height[ix + iz * G] = v.y;
+      }
+    });
+    const seen = Array.from(height).filter((h) => h > -1e8).sort((p, q) => p - q);
+    const ground = seen[Math.floor(seen.length * 0.3)];
+    const top = seen[seen.length - 1];
+    // high points: the highest cell within 5 cells, at least 45 % of the way up
+    const peaks = [];
+    const R = 5;
+    for (let iz = R; iz < G - R; iz++) {
+      for (let ix = R; ix < G - R; ix++) {
+        const h = height[ix + iz * G];
+        if (h < ground + (top - ground) * 0.45) continue;
+        let isMax = true;
+        for (let dz = -R; dz <= R && isMax; dz++) for (let dx = -R; dx <= R; dx++) if (height[ix + dx + (iz + dz) * G] > h) { isMax = false; break; }
+        if (isMax) peaks.push([box.min.x + (ix + 0.5) * sx, box.min.z + (iz + 0.5) * sz, h - ground]);
+      }
+    }
+    const data = app.ride.data;
+    const targets = [];
+    for (const part of data.parts) {
+      if (part.shape !== 2) continue;
+      let x = 0;
+      let z = 0;
+      for (let i = 0; i < part.outer.length; i += 2) { x += part.outer[i]; z += part.outer[i + 1]; }
+      x /= part.outer.length / 2;
+      z /= part.outer.length / 2;
+      if (Math.hypot(x - cx, z - cz) < radius) targets.push([x, z, part.h]);
+    }
+    for (const d of data.domes) if (Math.hypot(d.x - cx, d.z - cz) < radius && d.top > 18) targets.push([d.x, d.z, d.top]);
+    const s0 = realTop / (top - ground);
+    let best = { votes: 0 };
+    for (let scale = s0 * 0.8; scale <= s0 * 1.25; scale += s0 * 0.004) {
+      for (let deg = -25; deg <= 25; deg += 0.25) {
+        const a = (deg * Math.PI) / 180;
+        const c = Math.cos(a) * scale;
+        const sn = Math.sin(a) * scale;
+        const votes = new Map();
+        for (const pk of peaks) {
+          // rotation about +Y as three does it: x' = x cos + z sin, z' = -x sin + z cos
+          const px = pk[0] * c + pk[1] * sn;
+          const pz = -pk[0] * sn + pk[1] * c;
+          for (const t of targets) {
+            if (Math.abs(pk[2] * scale - t[2]) > 7) continue; // the heights must agree too
+            const key = Math.round((t[0] - px) / 2.5) + ',' + Math.round((t[1] - pz) / 2.5);
+            votes.set(key, (votes.get(key) || 0) + 1);
+          }
+        }
+        for (const [key, n] of votes) if (n > best.votes) best = { votes: n, scale, deg, key };
+      }
+    }
+    // refine the shift on the agreeing pairs
+    const a = (best.deg * Math.PI) / 180;
+    const c = Math.cos(a) * best.scale;
+    const sn = Math.sin(a) * best.scale;
+    const [kx, kz] = best.key.split(',').map(Number);
+    let tx = 0;
+    let tz = 0;
+    let n = 0;
+    const pairs = [];
+    for (const pk of peaks) {
+      const px = pk[0] * c + pk[1] * sn;
+      const pz = -pk[0] * sn + pk[1] * c;
+      for (const t of targets) {
+        if (Math.abs(t[0] - px - kx * 2.5) < 3.5 && Math.abs(t[1] - pz - kz * 2.5) < 3.5 && Math.abs(pk[2] * best.scale - t[2]) <= 7) {
+          tx += t[0] - px;
+          tz += t[1] - pz;
+          n++;
+          pairs.push([t[0], t[1], px, pz]);
+        }
+      }
+    }
+    tx /= n;
+    tz /= n;
+    const errors = pairs.map((q) => Math.hypot(q[0] - q[2] - tx, q[1] - q[3] - tz)).sort((p, q) => p - q);
+    return {
+      scale: +best.scale.toFixed(4),
+      turn: +a.toFixed(5),
+      x: +tx.toFixed(2),
+      y: +(-ground * best.scale).toFixed(2),
+      z: +tz.toFixed(2),
+      peaks: peaks.length,
+      targets: targets.length,
+      agreeing: n,
+      medianErrorM: +errors[errors.length >> 1].toFixed(2),
+      worstErrorM: +errors[errors.length - 1].toFixed(2),
+      heightGuessScale: +s0.toFixed(3),
+    };
+  }
+
+  /**
+   * The part of a placed scan the city keeps: everything joined to (cx, cz) without crossing a
+   * street of the map (the streets stay the map's own, so the car has a level road).
+   * Also levels it: real ground slopes a little and the city's ground is flat, so the scan is
+   * tipped until its rim is level and lifted until the rim sits just above the ground.
+   * Writes _snaps/<id>_region.json: the outline (world metres), the rim height at each corner,
+   * the tilt and the lift.
+   */
+  async function scanRegion(id, cx = 0, cz = -20, cell = 1.5, margin = 4) {
+    const THREE = await import('three');
+    const root = app._scan.root;
+    root.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    const pts = [];
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        pts.push(v.x, v.y, v.z);
+      }
+    });
+    // stray fragments far from the place would stretch the grid: keep the middle 99.8 %
+    const xs = [];
+    const zs = [];
+    for (let i = 0; i < pts.length; i += 3 * 97) {
+      xs.push(pts[i]);
+      zs.push(pts[i + 2]);
+    }
+    xs.sort((p, q) => p - q);
+    zs.sort((p, q) => p - q);
+    const minX = xs[Math.floor(xs.length * 0.001)] - 5;
+    const maxX = xs[Math.floor(xs.length * 0.999)] + 5;
+    const minZ = zs[Math.floor(zs.length * 0.001)] - 5;
+    const maxZ = zs[Math.floor(zs.length * 0.999)] + 5;
+    const W = Math.ceil((maxX - minX) / cell);
+    const H = Math.ceil((maxZ - minZ) / cell);
+    const count = new Uint16Array(W * H);
+    const low = new Float32Array(W * H).fill(1e9);
+    for (let i = 0; i < pts.length; i += 3) {
+      const ix = Math.floor((pts[i] - minX) / cell);
+      const iz = Math.floor((pts[i + 2] - minZ) / cell);
+      if (ix < 0 || iz < 0 || ix >= W || iz >= H) continue;
+      count[ix + iz * W]++;
+      if (pts[i + 1] < low[ix + iz * W]) low[ix + iz * W] = pts[i + 1];
+    }
+    const occ = new Uint8Array(W * H);
+    for (let z = 1; z < H - 1; z++) {
+      for (let x = 1; x < W - 1; x++) {
+        let n = 0;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (count[x + dx + (z + dz) * W]) n++;
+        occ[x + z * W] = count[x + z * W] || n >= 5 ? 1 : 0;
+      }
+    }
+    const blocked = new Uint8Array(W * H);
+    for (const r of app.ride.data.roads) {
+      if (r.kind > 4) continue;
+      const half = r.width / 2 + margin;
+      for (let i = 0; i < r.pts.length / 2 - 1; i++) {
+        const ax = r.pts[i * 2];
+        const az = r.pts[i * 2 + 1];
+        const bx = r.pts[i * 2 + 2];
+        const bz = r.pts[i * 2 + 3];
+        const x0 = Math.floor((Math.min(ax, bx) - half - minX) / cell);
+        const x1 = Math.ceil((Math.max(ax, bx) + half - minX) / cell);
+        const z0 = Math.floor((Math.min(az, bz) - half - minZ) / cell);
+        const z1 = Math.ceil((Math.max(az, bz) + half - minZ) / cell);
+        const dx = bx - ax;
+        const dz = bz - az;
+        const l2 = dx * dx + dz * dz || 1;
+        for (let z = Math.max(0, z0); z < Math.min(H, z1); z++) {
+          for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) {
+            const px = minX + (x + 0.5) * cell;
+            const pz = minZ + (z + 0.5) * cell;
+            const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+            if (Math.hypot(px - ax - dx * t, pz - az - dz * t) < half) blocked[x + z * W] = 1;
+          }
+        }
+      }
+    }
+    let keep = new Uint8Array(W * H);
+    const stack = [Math.floor((cx - minX) / cell) + Math.floor((cz - minZ) / cell) * W];
+    while (stack.length) {
+      const k = stack.pop();
+      if (k < 0 || k >= W * H || keep[k] || !occ[k] || blocked[k]) continue;
+      keep[k] = 1;
+      const x = k % W;
+      if (x > 0) stack.push(k - 1);
+      if (x < W - 1) stack.push(k + 1);
+      stack.push(k - W, k + W);
+    }
+    // tidy the rim: a cell follows the majority around it (twice), so no one-cell spikes or pin holes
+    for (let pass = 0; pass < 2; pass++) {
+      const nextKeep = new Uint8Array(W * H);
+      for (let z = 1; z < H - 1; z++) {
+        for (let x = 1; x < W - 1; x++) {
+          let n = 0;
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) n += keep[x + dx + (z + dz) * W];
+          nextKeep[x + z * W] = n >= 5 ? 1 : 0;
+        }
+      }
+      keep = nextKeep;
+    }
+    const at = (x, z) => (x >= 0 && z >= 0 && x < W && z < H ? keep[x + z * W] : 0);
+
+    // level it: a plane through the rim's ground, then tip and lift
+    const rimCells = [];
+    for (let z = 1; z < H - 1; z++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (!keep[x + z * W] || low[x + z * W] > 1e8) continue;
+        if (at(x - 2, z) && at(x + 2, z) && at(x, z - 2) && at(x, z + 2)) continue; // not on the rim
+        rimCells.push([minX + (x + 0.5) * cell - cx, minZ + (z + 0.5) * cell - cz, low[x + z * W]]);
+      }
+    }
+    const fitPlane = (samples) => {
+      // least squares h = a x + b z + c
+      let sxx = 0, sxz = 0, szz = 0, sx = 0, sz = 0, sxh = 0, szh = 0, sh = 0;
+      const n = samples.length;
+      for (const [x, z, h] of samples) {
+        sxx += x * x; sxz += x * z; szz += z * z; sx += x; sz += z; sxh += x * h; szh += z * h; sh += h;
+      }
+      const m = [[sxx, sxz, sx], [sxz, szz, sz], [sx, sz, n]];
+      const r = [sxh, szh, sh];
+      const det = (q) => q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+      const d = det(m);
+      const col = (k) => m.map((row, i) => row.map((val, j) => (j === k ? r[i] : val)));
+      return [det(col(0)) / d, det(col(1)) / d, det(col(2)) / d];
+    };
+    let plane = fitPlane(rimCells);
+    // once more without what stands above the ground (hedges, parapets at the rim)
+    const resid = rimCells.map((q) => q[2] - (plane[0] * q[0] + plane[1] * q[1] + plane[2])).sort((p, q) => p - q);
+    const cut = resid[Math.floor(resid.length * 0.7)];
+    plane = fitPlane(rimCells.filter((q) => q[2] - (plane[0] * q[0] + plane[1] * q[1] + plane[2]) <= cut));
+    const level = (x, z, h) => h - (plane[0] * (x - cx) + plane[1] * (z - cz) + plane[2]);
+    const rimLevels = rimCells.map((q) => level(q[0] + cx, q[1] + cz, q[2])).sort((p, q) => p - q);
+    // half of the rim's ground a little above the city's ground, half a little below: the
+    // smallest step all round (the 3 % lowest are steps down and ditches, the top are hedges)
+    const lift = +(0.08 - rimLevels[Math.floor(rimLevels.length * 0.2)]).toFixed(3);
+
+    // outline: edges between kept and not kept, walked with the kept side on the left; at a
+    // corner where two outlines touch, take the sharpest left turn, so every loop stays simple
+    const outs = new Map();
+    const key = (x, z) => x + z * (W + 1);
+    const edge = (a, b) => {
+      if (!outs.has(a)) outs.set(a, []);
+      outs.get(a).push(b);
+    };
+    for (let z = 0; z < H; z++) {
+      for (let x = 0; x < W; x++) {
+        if (!keep[x + z * W]) continue;
+        if (!at(x, z - 1)) edge(key(x, z), key(x + 1, z));
+        if (!at(x + 1, z)) edge(key(x + 1, z), key(x + 1, z + 1));
+        if (!at(x, z + 1)) edge(key(x + 1, z + 1), key(x, z + 1));
+        if (!at(x - 1, z)) edge(key(x, z + 1), key(x, z));
+      }
+    }
+    const xy = (k) => [k % (W + 1), Math.floor(k / (W + 1))];
+    let rim = [];
+    for (const first of [...outs.keys()]) {
+      while (outs.get(first)?.length) {
+        const loop = [first];
+        let prev = null;
+        let k = first;
+        for (let guard = 0; guard < 4 * W * H; guard++) {
+          const list = outs.get(k);
+          if (!list || !list.length) break;
+          let pick = 0;
+          if (list.length > 1 && prev !== null) {
+            const [px, pz] = xy(prev);
+            const [kx, kz] = xy(k);
+            let bestTurn = -Infinity;
+            list.forEach((cand, i) => {
+              const [nx, nz] = xy(cand);
+              const turn = (kx - px) * (nz - kz) - (kz - pz) * (nx - kx);
+              if (turn > bestTurn) {
+                bestTurn = turn;
+                pick = i;
+              }
+            });
+          }
+          const nextK = list.splice(pick, 1)[0];
+          prev = k;
+          k = nextK;
+          if (k === first) break;
+          loop.push(k);
+        }
+        if (loop.length > rim.length) rim = loop;
+      }
+    }
+    let ring = rim.map((k) => [minX + (k % (W + 1)) * cell, minZ + Math.floor(k / (W + 1)) * cell]);
+    const simplify = (line, tol) => {
+      const keepPt = new Uint8Array(line.length);
+      keepPt[0] = keepPt[line.length - 1] = 1;
+      const st = [[0, line.length - 1]];
+      while (st.length) {
+        const [i, j] = st.pop();
+        let worst = 0;
+        let w = -1;
+        const dx = line[j][0] - line[i][0];
+        const dz = line[j][1] - line[i][1];
+        const l2 = dx * dx + dz * dz || 1;
+        for (let k = i + 1; k < j; k++) {
+          const t = Math.max(0, Math.min(1, ((line[k][0] - line[i][0]) * dx + (line[k][1] - line[i][1]) * dz) / l2));
+          const d = Math.hypot(line[k][0] - line[i][0] - dx * t, line[k][1] - line[i][1] - dz * t);
+          if (d > worst) {
+            worst = d;
+            w = k;
+          }
+        }
+        if (worst > tol) {
+          keepPt[w] = 1;
+          st.push([i, w], [w, j]);
+        }
+      }
+      return line.filter((_, k) => keepPt[k]);
+    };
+    const full = ring.length;
+    const half = Math.floor(ring.length / 2);
+    ring = [...simplify(ring.slice(0, half + 1), 2).slice(0, -1), ...simplify([...ring.slice(half), ring[0]], 2).slice(0, -1)];
+    // rim height at each corner after levelling: the lowest tenth of what lies within nine
+    // metres inside (ground, not the hedge or the tree that stands on the rim)
+    const heights = ring.map(([x, z]) => {
+      const ix = Math.floor((x - minX) / cell);
+      const iz = Math.floor((z - minZ) / cell);
+      const near = [];
+      for (let dz = -6; dz <= 6; dz++) {
+        for (let dx = -6; dx <= 6; dx++) {
+          const k = ix + dx + (iz + dz) * W;
+          if (ix + dx >= 0 && iz + dz >= 0 && ix + dx < W && iz + dz < H && keep[k] && low[k] < 1e8) {
+            near.push(level(minX + (ix + dx + 0.5) * cell, minZ + (iz + dz + 0.5) * cell, low[k]) + lift);
+          }
+        }
+      }
+      near.sort((p, q) => p - q);
+      return near.length ? +near[Math.floor(near.length * 0.1)].toFixed(2) : 0;
+    });
+    let area = 0;
+    for (let i = 0; i < keep.length; i++) area += keep[i];
+    let signed = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) signed += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    const out = {
+      id,
+      pivot: [cx, cz],
+      // tip about the pivot: three's rotation.x and rotation.z of the outer group
+      tiltX: +plane[1].toFixed(5),
+      tiltZ: +(-plane[0]).toFixed(5),
+      lift,
+      ring: ring.map((q) => [+q[0].toFixed(1), +q[1].toFixed(1)]),
+      heights,
+    };
+    await fetch('/__snap?name=' + id + '_region&ext=json', { method: 'POST', body: JSON.stringify(out) });
+    const sorted = [...heights].sort((p, q) => p - q);
+    return {
+      areaM2: Math.round(area * cell * cell),
+      ringAreaM2: Math.round(Math.abs(signed) / 2),
+      rimPoints: full,
+      corners: ring.length,
+      slopePercent: [+(plane[0] * 100).toFixed(2), +(plane[1] * 100).toFixed(2)],
+      lift,
+      rimHeights: { min: sorted[0], median: sorted[sorted.length >> 1], max: sorted[sorted.length - 1] },
+    };
+  }
+
+  /** Apply a fitted transform to the scan on show, and capture it from above over the map. */
+  async function scanPlace(t) {
+    const { place } = await import('./ride/scans.js');
+    place(app._scan.root, t);
+    stage.renderNow();
+    return t;
+  }
+
   window.__show = {
     app,
+    fitScan,
+    scanRegion,
+    scanPlace,
+    scanLook,
+    ride,
+    rideShot,
     popCheck,
     snap,
     shot,

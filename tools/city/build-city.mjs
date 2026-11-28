@@ -1,0 +1,676 @@
+// Turns an OpenStreetMap extract (Overpass JSON, `out body geom`) into the compact city file the
+// ride loads: real building footprints with heights, the real road network with its names,
+// parks, water, walls, and the landmark parts the mappers drew (portals, minarets, domes).
+//
+//   node tools/city/build-city.mjs            -> public/city/samarkand.json  (+ a report)
+//
+// Source: assets-src/city/samarkand.osm.json, fetched with assets-src/city/query.overpassql.
+// Map data © OpenStreetMap contributors, Open Database Licence (ODbL).
+//
+// Axes: +X east, +Z south (so north is -Z), metres from the middle of the Registan square.
+// Everything is written as integer decimetres; rings are a start point and deltas.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const SRC = join(root, 'assets-src/city/samarkand.osm.json');
+const OUT = join(root, 'public/city/samarkand.json');
+
+export const ORIGIN = { lat: 39.6547, lon: 66.9757 }; // the Registan square
+const KX = Math.cos((ORIGIN.lat * Math.PI) / 180) * 111320;
+const KZ = 110574;
+const project = (p) => [(p.lon - ORIGIN.lon) * KX, -(p.lat - ORIGIN.lat) * KZ];
+// The ride's world: what was downloaded, less a margin where ways are cut off.
+const BOUNDS = (() => {
+  const [x0, z1] = project({ lat: 39.644, lon: 66.95 });
+  const [x1, z0] = project({ lat: 39.668, lon: 66.993 });
+  return { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
+})();
+
+// --- small geometry kit ---------------------------------------------------------------------
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function ringArea(r) {
+  let a = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+  return a / 2;
+}
+function centroid(r) {
+  let x = 0;
+  let z = 0;
+  let a = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const f = r[j][0] * r[i][1] - r[i][0] * r[j][1];
+    x += (r[j][0] + r[i][0]) * f;
+    z += (r[j][1] + r[i][1]) * f;
+    a += f;
+  }
+  if (Math.abs(a) < 1e-9) return r[0];
+  return [x / (3 * a), z / (3 * a)];
+}
+function inRing(p, r) {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i];
+    const b = r[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+function distToSegment(p, a, b) {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const l2 = dx * dx + dz * dz;
+  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+}
+/** Open a closed way (drop the repeated last point) and drop repeated points. */
+function cleanRing(pts) {
+  const out = [];
+  for (const p of pts) if (!out.length || dist(out[out.length - 1], p) > 0.05) out.push(p);
+  if (out.length > 1 && dist(out[0], out[out.length - 1]) < 0.05) out.pop();
+  return out;
+}
+/** Douglas-Peucker on an open line. */
+function simplifyLine(pts, tol) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let worst = 0;
+    let at = -1;
+    for (let i = a + 1; i < b; i++) {
+      const d = distToSegment(pts[i], pts[a], pts[b]);
+      if (d > worst) [worst, at] = [d, i];
+    }
+    if (worst > tol) {
+      keep[at] = 1;
+      stack.push([a, at], [at, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function simplifyRing(r, tol) {
+  if (r.length <= 4) return r;
+  const s = simplifyLine([...r, r[0]], tol);
+  s.pop();
+  return s.length >= 3 ? s : r;
+}
+const roundness = (r) => {
+  let per = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) per += dist(r[i], r[j]);
+  return (4 * Math.PI * Math.abs(ringArea(r))) / (per * per);
+};
+function bbox(r) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of r) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+/** Stitch the member ways of a multipolygon into closed rings. */
+function stitch(lines) {
+  const left = lines.map((l) => l.slice());
+  const rings = [];
+  while (left.length) {
+    let cur = left.pop();
+    let grew = true;
+    while (grew && dist(cur[0], cur[cur.length - 1]) > 0.05) {
+      grew = false;
+      for (let i = 0; i < left.length; i++) {
+        const l = left[i];
+        const end = cur[cur.length - 1];
+        if (dist(end, l[0]) < 0.05) cur = cur.concat(l.slice(1));
+        else if (dist(end, l[l.length - 1]) < 0.05) cur = cur.concat(l.slice(0, -1).reverse());
+        else if (dist(cur[0], l[l.length - 1]) < 0.05) cur = l.slice(0, -1).concat(cur);
+        else if (dist(cur[0], l[0]) < 0.05) cur = l.slice(1).reverse().concat(cur);
+        else continue;
+        left.splice(i, 1);
+        grew = true;
+        break;
+      }
+    }
+    const ring = cleanRing(cur);
+    if (ring.length >= 3 && dist(cur[0], cur[cur.length - 1]) < 0.05) rings.push(ring);
+  }
+  return rings;
+}
+/** Seeded 0..1 from an integer (the OSM id): the same city on every build. */
+function rnd(seed, salt = 0) {
+  let h = (seed ^ (salt * 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const metres = (v) => {
+  if (v == null) return NaN;
+  const m = String(v).replace(',', '.').match(/-?\d+(\.\d+)?/);
+  return m ? Number(m[0]) : NaN;
+};
+
+/** Uniform grid over rings or points, for the clearance tests. */
+class Grid {
+  constructor(cell) {
+    this.cell = cell;
+    this.map = new Map();
+  }
+  _key(ix, iz) {
+    return ix * 100003 + iz;
+  }
+  insertBox(b, item) {
+    const c = this.cell;
+    for (let ix = Math.floor(b.minX / c); ix <= Math.floor(b.maxX / c); ix++) {
+      for (let iz = Math.floor(b.minZ / c); iz <= Math.floor(b.maxZ / c); iz++) {
+        const k = this._key(ix, iz);
+        if (!this.map.has(k)) this.map.set(k, []);
+        this.map.get(k).push(item);
+      }
+    }
+  }
+  near(x, z, r) {
+    const c = this.cell;
+    const out = new Set();
+    for (let ix = Math.floor((x - r) / c); ix <= Math.floor((x + r) / c); ix++) {
+      for (let iz = Math.floor((z - r) / c); iz <= Math.floor((z + r) / c); iz++) {
+        const list = this.map.get(this._key(ix, iz));
+        if (list) for (const it of list) out.add(it);
+      }
+    }
+    return out;
+  }
+}
+
+// --- read -----------------------------------------------------------------------------------
+const osm = JSON.parse(readFileSync(SRC, 'utf8'));
+const elements = osm.elements;
+const nameOf = (t) => t['name:uz'] || t.name || t['name:en'] || t['name:ru'] || '';
+
+/** Outer rings with their holes, from a way or a multipolygon relation. */
+function polygonsOf(e) {
+  if (e.type === 'way') {
+    if (!e.geometry || e.geometry.length < 4) return [];
+    const pts = e.geometry.map(project);
+    if (dist(pts[0], pts[pts.length - 1]) > 0.05) return [];
+    const ring = cleanRing(pts);
+    return ring.length >= 3 ? [{ outer: ring, holes: [] }] : [];
+  }
+  const lines = (role) => e.members.filter((m) => m.type === 'way' && m.role === role && m.geometry).map((m) => m.geometry.map(project));
+  const outers = stitch(lines('outer'));
+  const inners = stitch(lines('inner'));
+  return outers.map((outer) => ({ outer, holes: inners.filter((h) => inRing(h[0], outer)) }));
+}
+
+// Kinds of building, as the ride styles them.
+const KIND = { house: 0, block: 1, civic: 2, historic: 3, shed: 4, church: 5 };
+const HISTORIC_NAME = /madrasa|maqbara|masjid|majmua|mausoleum|mosque|registon|gumbaz|xonaqo|мавзолей|медресе|мечеть|ханака|bibi.?xonim|go.?ri amir|shohi.?zinda|chorsu/i;
+function kindOf(t, area, levels) {
+  const b = t.building;
+  if (/church|cathedral|chapel|synagogue/.test(b) || /cherkov|собор|храм|sinagog/i.test(nameOf(t))) return KIND.church;
+  if (b === 'mosque' || t.historic || HISTORIC_NAME.test(nameOf(t)) || t.amenity === 'place_of_worship') return KIND.historic;
+  if (/garage|shed|industrial|warehouse|hangar|roof|service|kiosk/.test(b)) return KIND.shed;
+  if (/apartments|dormitory|hotel|residential/.test(b) || levels >= 4) return KIND.block;
+  if (/university|school|college|hospital|public|civic|government|commercial|retail|office|kindergarten|train_station|supermarket/.test(b)) return KIND.civic;
+  if (b === 'house' || b === 'detached') return KIND.house;
+  // "yes": by size. The old town's courtyard houses are small; anything large is a public or
+  // apartment building.
+  if (area > 900) return KIND.civic;
+  if (area > 420) return levels >= 3 ? KIND.block : KIND.civic;
+  return KIND.house;
+}
+function heightOf(t, kind, area, id) {
+  const h = metres(t.height);
+  if (h > 1) return h;
+  const levels = metres(t['building:levels']);
+  if (levels >= 1) return levels * 3.1 + (kind === KIND.house ? 1.2 : 0.8);
+  const r = rnd(id, 1);
+  switch (kind) {
+    case KIND.house:
+      return area < 60 ? 3.1 + r * 0.8 : 3.6 + r * 2.6; // one storey, some with a second
+    case KIND.shed:
+      return 3 + r * 1.5;
+    case KIND.block:
+      return [9.9, 13, 16.1, 16.1, 28.5][Math.floor(r * 5)];
+    case KIND.civic:
+      return area > 2500 ? 9 + r * 6 : 6.5 + r * 5.5;
+    case KIND.church:
+      return 12 + r * 6;
+    default:
+      return 7 + r * 5; // historic without a mapped height
+  }
+}
+
+const buildings = []; // { id, kind, h, outer, holes, name, hasParts }
+const parts = []; // { id, h, minH, outer, holes, name }
+for (const e of elements) {
+  const t = e.tags;
+  if (!t || (e.type !== 'way' && e.type !== 'relation')) continue;
+  if (t['building:part'] && t['building:part'] !== 'no') {
+    for (const p of polygonsOf(e)) {
+      const h = metres(t.height);
+      if (!(h > 0.5)) continue; // marker parts of 0.1 m and the like
+      parts.push({ id: e.id, h, minH: metres(t.min_height) || 0, outer: p.outer, holes: p.holes, name: nameOf(t) });
+    }
+  } else if (t.building && t.building !== 'no') {
+    for (const p of polygonsOf(e)) {
+      const area = Math.abs(ringArea(p.outer)) - p.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
+      if (area < 6) continue;
+      const kind = kindOf(t, area, metres(t['building:levels']) || 0);
+      buildings.push({ id: e.id, kind, h: heightOf(t, kind, area, e.id), outer: p.outer, holes: p.holes, name: nameOf(t), area });
+    }
+  }
+}
+
+// A building drawn in parts shows its parts, not its outline (the Simple 3D Buildings rule).
+// The outline still stops the car. The parts take the outline's kind and name.
+const outlineGrid = new Grid(60);
+for (const b of buildings) outlineGrid.insertBox(bbox(b.outer), b);
+for (const p of parts) {
+  const c = centroid(p.outer);
+  p.kind = KIND.historic;
+  for (const b of outlineGrid.near(c[0], c[1], 1)) {
+    if (inRing(c, b.outer) || inRing(p.outer[0], b.outer)) {
+      b.hasParts = true;
+      p.kind = b.kind;
+      p.parent = b;
+      if (!p.name) p.name = b.name;
+      break;
+    }
+  }
+}
+
+// --- landmarks: what the round parts are ------------------------------------------------------
+// The mappers drew domes as stacks of ever smaller cylinders, minarets as thin tall ones. The
+// ride draws a stack as one smooth dome on its drum.
+const SHAPE = { box: 0, drum: 1, minaret: 2 };
+const domes = []; // { x, z, r, base, top, ribbed }
+{
+  const round = parts.filter((p) => p.outer.length >= 7 && roundness(p.outer) > 0.9 && !p.holes.length);
+  for (const p of round) {
+    p.c = centroid(p.outer);
+    const b = bbox(p.outer);
+    p.r = (b.maxX - b.minX + (b.maxZ - b.minZ)) / 4;
+  }
+  const used = new Set();
+  for (const p of round) {
+    if (used.has(p)) continue;
+    const stack = round.filter((q) => !used.has(q) && dist(q.c, p.c) < 1.3).sort((a, b) => b.r - a.r);
+    for (const q of stack) used.add(q);
+    const big = stack[0];
+    const top = Math.max(...stack.map((q) => q.h));
+    if (stack.length >= 3) {
+      // drum = the widest ring; everything above its height is the dome
+      big.shape = SHAPE.drum;
+      for (const q of stack.slice(1)) q.drop = true;
+      domes.push({ x: big.c[0], z: big.c[1], r: big.r, base: big.h, top: top + 0.4, ribbed: stack.length >= 6 && big.r > 4.2 ? 1 : 0 });
+    } else if (big.r < 2.3 && big.h > 14) {
+      for (const q of stack) q.shape = SHAPE.minaret;
+    } else if (big.r >= 2.3 && big.kind === KIND.historic) {
+      // a lone round part: its mapped height is the top of its dome
+      for (const q of stack.slice(1)) q.drop = true;
+      const rise = Math.min(big.r * 1.25, big.h * 0.42);
+      domes.push({ x: big.c[0], z: big.c[1], r: big.r, base: big.h - rise, top: big.h, ribbed: big.r > 3.6 ? 1 : 0 });
+      big.shape = SHAPE.drum;
+      big.h -= rise;
+    }
+  }
+}
+const keptParts = parts.filter((p) => !p.drop);
+
+// Portals: the tall slabs of a madrasa or a mosque. The ride opens the outward long face of each
+// into an arched niche. The face is named by the index of its first corner.
+for (const p of keptParts) {
+  if (p.shape || p.kind !== KIND.historic || p.h < 21 || !p.parent) continue;
+  const ring = simplifyRing(p.outer, 0.6);
+  if (ring.length < 4 || ring.length > 8) continue;
+  const centre = centroid(p.parent.outer);
+  const own = centroid(ring);
+  let best = -1;
+  let bestScore = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const len = dist(a, b);
+    if (len < 9) continue;
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    // outward: the face further from the middle of the whole building than the slab's own middle
+    const out = dist(mid, centre) - dist(own, centre);
+    const score = len * (out > 0.5 ? 1 : 0);
+    if (score > bestScore) [bestScore, best] = [score, i];
+  }
+  if (best >= 0) {
+    p.outer = ring;
+    p.portal = best + 1; // 0 = none
+  }
+}
+
+// --- roads ----------------------------------------------------------------------------------
+const ROAD = { primary: 0, secondary: 1, tertiary: 2, residential: 3, service: 4, pedestrian: 5, footway: 6, steps: 7 };
+const ROAD_KIND = {
+  motorway: 0, trunk: 0, primary: 0, primary_link: 0,
+  secondary: 1, secondary_link: 1,
+  tertiary: 2, tertiary_link: 2,
+  residential: 3, unclassified: 3, living_street: 3,
+  service: 4, track: 4,
+  pedestrian: 5,
+  footway: 6, path: 6, bridleway: 6, cycleway: 6,
+  steps: 7,
+};
+const ROAD_WIDTH = [15, 12, 9.5, 6.5, 4.2, 6, 2.2, 2.4];
+const names = [];
+const nameIndex = new Map();
+const nameId = (s) => {
+  if (!s) return -1;
+  if (!nameIndex.has(s)) {
+    nameIndex.set(s, names.length);
+    names.push(s);
+  }
+  return nameIndex.get(s);
+};
+const roads = []; // { kind, width, name, pts, area }
+const plazas = []; // pedestrian areas
+for (const e of elements) {
+  const t = e.tags;
+  if (e.type !== 'way' || !t?.highway || !e.geometry) continue;
+  const kind = ROAD_KIND[t.highway];
+  if (kind === undefined) continue;
+  const pts = e.geometry.map(project);
+  if (t.area === 'yes' && dist(pts[0], pts[pts.length - 1]) < 0.05) {
+    plazas.push({ kind: 3, ring: simplifyRing(cleanRing(pts), 0.25) });
+    continue;
+  }
+  let width = metres(t.width);
+  const lanes = metres(t.lanes);
+  if (!(width > 1)) width = lanes >= 1 && kind <= 3 ? lanes * 3.5 + 1 : ROAD_WIDTH[kind];
+  if (kind <= 2) width = Math.max(width, ROAD_WIDTH[kind] * 0.75);
+  const line = simplifyLine(cleanLine(pts), kind >= 5 ? 0.35 : 0.2);
+  if (line.length < 2) continue;
+  roads.push({ id: e.id, kind, width, name: nameId(nameOf(t)), pts: line, oneway: t.oneway === 'yes' });
+}
+function cleanLine(pts) {
+  const out = [];
+  for (const p of pts) if (!out.length || dist(out[out.length - 1], p) > 0.05) out.push(p);
+  return out;
+}
+
+// --- areas: green, water, squares, car parks ---------------------------------------------------
+const AREA = { park: 0, wood: 1, water: 2, plaza: 3, parking: 4, pitch: 5, grave: 6 };
+const areas = [...plazas];
+for (const e of elements) {
+  const t = e.tags;
+  if (!t || (e.type !== 'way' && e.type !== 'relation') || t.building || t['building:part']) continue;
+  let kind = -1;
+  if (/^(park|garden)$/.test(t.leisure) || /^(grass|village_green|recreation_ground|meadow|flowerbed)$/.test(t.landuse) || t.natural === 'grassland') kind = AREA.park;
+  else if (t.natural === 'wood' || t.landuse === 'forest' || t.natural === 'scrub') kind = AREA.wood;
+  else if (t.natural === 'water' || t.leisure === 'swimming_pool' || t.landuse === 'basin' || t.amenity === 'fountain') kind = AREA.water;
+  else if (t.place === 'square') kind = AREA.plaza;
+  else if (t.amenity === 'parking') kind = AREA.parking;
+  else if (t.leisure === 'pitch') kind = AREA.pitch;
+  else if (t.landuse === 'cemetery') kind = AREA.grave;
+  if (kind < 0) continue;
+  for (const p of polygonsOf(e)) {
+    if (Math.abs(ringArea(p.outer)) < 12) continue;
+    areas.push({ kind, ring: simplifyRing(p.outer, 0.4) });
+  }
+}
+
+// --- walls, waterways -------------------------------------------------------------------------
+const walls = [];
+for (const e of elements) {
+  const t = e.tags;
+  if (e.type !== 'way' || !e.geometry || !t) continue;
+  if (/^(wall|city_wall|retaining_wall|fence)$/.test(t.barrier || '')) {
+    const kind = t.barrier === 'city_wall' ? 1 : t.barrier === 'fence' ? 2 : 0;
+    const h = metres(t.height) > 0.5 ? metres(t.height) : kind === 1 ? 7 : kind === 2 ? 1.8 : 2.4;
+    walls.push({ kind, h, pts: simplifyLine(cleanLine(e.geometry.map(project)), 0.25) });
+  }
+}
+const streams = [];
+for (const e of elements) {
+  if (e.type === 'way' && e.tags?.waterway && e.geometry && !e.tags.tunnel) {
+    streams.push({ width: /river/.test(e.tags.waterway) ? 9 : /canal/.test(e.tags.waterway) ? 4 : 2, pts: simplifyLine(cleanLine(e.geometry.map(project)), 0.4) });
+  }
+}
+
+// --- trees and lamps -------------------------------------------------------------------------
+// The map has five trees and three tree rows. The rest are PLACED here by rule, not mapped:
+// rows along the main streets (as Samarkand has them), and stands in the parks and woods.
+const inBounds = (x, z, m = 0) => x > BOUNDS.minX + m && x < BOUNDS.maxX - m && z > BOUNDS.minZ + m && z < BOUNDS.maxZ - m;
+const solidGrid = new Grid(40); // building rings
+for (const b of buildings) solidGrid.insertBox(bbox(b.outer), b.outer);
+for (const p of keptParts) solidGrid.insertBox(bbox(p.outer), p.outer);
+const roadGrid = new Grid(40);
+for (const r of roads) {
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const a = r.pts[i];
+    const b = r.pts[i + 1];
+    const half = r.width / 2;
+    roadGrid.insertBox({ minX: Math.min(a[0], b[0]) - half, maxX: Math.max(a[0], b[0]) + half, minZ: Math.min(a[1], b[1]) - half, maxZ: Math.max(a[1], b[1]) + half }, { r, a, b });
+  }
+}
+const plazaRings = areas.filter((a) => a.kind === AREA.plaza || a.kind === AREA.parking || a.kind === AREA.water || a.kind === AREA.pitch).map((a) => a.ring);
+const plazaGrid = new Grid(60);
+for (const ring of plazaRings) plazaGrid.insertBox(bbox(ring), ring);
+function freeSpot(x, z, clear, self = null) {
+  if (!inBounds(x, z, 6)) return false;
+  for (const ring of solidGrid.near(x, z, clear + 1)) {
+    if (inRing([x, z], ring)) return false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (distToSegment([x, z], ring[j], ring[i]) < clear) return false;
+  }
+  for (const s of roadGrid.near(x, z, 12)) {
+    if (s.r === self) continue;
+    const pad = s.r.kind >= 6 ? 0.5 : 1.0;
+    if (distToSegment([x, z], s.a, s.b) < s.r.width / 2 + pad) return false;
+  }
+  for (const ring of plazaGrid.near(x, z, 1)) if (inRing([x, z], ring)) return false;
+  return true;
+}
+const treeGrid = new Grid(8);
+const trees = []; // [x, z, size 0..2]
+function plant(x, z, size, gap) {
+  for (const t of treeGrid.near(x, z, gap)) if (Math.hypot(t[0] - x, t[1] - z) < gap) return false;
+  const t = [x, z, size];
+  trees.push(t);
+  treeGrid.insertBox({ minX: x, maxX: x, minZ: z, maxZ: z }, t);
+  return true;
+}
+const lamps = []; // [x, z, heading (decidegrees)]
+let mappedTrees = 0;
+for (const e of elements) {
+  if (e.type === 'node' && e.tags?.natural === 'tree') {
+    const [x, z] = project(e);
+    if (inBounds(x, z, 4) && plant(x, z, 2, 2)) mappedTrees++;
+  } else if (e.type === 'way' && e.tags?.natural === 'tree_row' && e.geometry) {
+    const pts = e.geometry.map(project);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = dist(pts[i], pts[i + 1]);
+      for (let s = 0; s < len; s += 8) {
+        const k = s / len;
+        const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k;
+        const z = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k;
+        if (inBounds(x, z, 4) && plant(x, z, 2, 3)) mappedTrees++;
+      }
+    }
+  }
+}
+for (const r of roads) {
+  if (r.kind > 2) continue;
+  const spacing = r.kind === 0 ? 11 : 12.5;
+  let along = rnd(r.id, 3) * spacing;
+  let lampAlong = rnd(r.id, 4) * 34;
+  let side = 1;
+  for (let i = 0; i < r.pts.length - 1; i++) {
+    const a = r.pts[i];
+    const b = r.pts[i + 1];
+    const len = dist(a, b);
+    if (len < 0.5) continue;
+    const dx = (b[0] - a[0]) / len;
+    const dz = (b[1] - a[1]) / len;
+    for (; along < len; along += spacing * (0.86 + 0.28 * rnd(r.id, trees.length))) {
+      for (const s of [-1, 1]) {
+        const off = r.width / 2 + 2.6;
+        const x = a[0] + dx * along - dz * off * s;
+        const z = a[1] + dz * along + dx * off * s;
+        if (freeSpot(x, z, 1.6, r)) plant(x, z, r.kind === 0 ? 2 : 1 + (rnd(r.id, trees.length + 7) > 0.5 ? 1 : 0), 6);
+      }
+    }
+    along -= len;
+    for (; lampAlong < len; lampAlong += 34) {
+      const off = r.width / 2 + 0.9;
+      const x = a[0] + dx * lampAlong - dz * off * side;
+      const z = a[1] + dz * lampAlong + dx * off * side;
+      if (freeSpot(x, z, 0.6, r)) lamps.push([x, z, Math.atan2(-dz * side, -dx * side) ? Math.round((Math.atan2(dz * -side, dx * -side) * 1800) / Math.PI) : 0]);
+      side = -side;
+    }
+    lampAlong -= len;
+  }
+}
+for (const a of areas) {
+  if (a.kind !== AREA.park && a.kind !== AREA.wood && a.kind !== AREA.grave) continue;
+  const b = bbox(a.ring);
+  const per = a.kind === AREA.wood ? 55 : a.kind === AREA.grave ? 220 : 85; // m2 per tree
+  const want = Math.min(900, Math.round(Math.abs(ringArea(a.ring)) / per));
+  let seed = Math.round(Math.abs(a.ring[0][0] * 31 + a.ring[0][1] * 17));
+  for (let k = 0, tries = 0; k < want && tries < want * 6; tries++) {
+    const x = b.minX + rnd(seed++, 5) * (b.maxX - b.minX);
+    const z = b.minZ + rnd(seed++, 6) * (b.maxZ - b.minZ);
+    if (!inRing([x, z], a.ring) || !freeSpot(x, z, 1.6)) continue;
+    if (plant(x, z, Math.floor(rnd(seed++, 8) * 3), a.kind === AREA.wood ? 5 : 6.5)) k++;
+  }
+}
+
+// --- crossings, signals, sights --------------------------------------------------------------
+const crossings = []; // [x, z, heading of the road (decidegrees), road width (dm)]
+for (const e of elements) {
+  if (e.type !== 'node' || e.tags?.highway !== 'crossing') continue;
+  const p = project(e);
+  let best = null;
+  for (const s of roadGrid.near(p[0], p[1], 2)) {
+    if (s.r.kind > 3) continue;
+    const d = distToSegment(p, s.a, s.b);
+    if (d < 1.5 && (!best || d < best.d)) best = { d, s };
+  }
+  if (best && inBounds(p[0], p[1], 4)) crossings.push([p[0], p[1], Math.round((Math.atan2(best.s.b[1] - best.s.a[1], best.s.b[0] - best.s.a[0]) * 1800) / Math.PI), best.s.r.width]);
+}
+const sights = [];
+const seen = new Set();
+const addSight = (name, x, z, rank) => {
+  if (!name || seen.has(name) || !inBounds(x, z, 10)) return;
+  seen.add(name);
+  sights.push({ name, x, z, rank });
+};
+for (const b of buildings) if (b.name && b.kind === KIND.historic && (b.hasParts || b.area > 350)) addSight(b.name, ...centroid(b.outer), b.hasParts ? 0 : 1);
+addSight('Registon maydoni', 0, -18, 0);
+
+// --- where the ride starts: on Registon ko'chasi, by the square, facing along the street ------
+function findSpawn() {
+  const id = nameIndex.get("Registon ko'chasi");
+  let best = null;
+  for (const r of roads) {
+    if (r.name !== id || r.kind > 2) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const len = dist(a, b);
+      for (let s = 0; s <= len; s += 4) {
+        const p = [a[0] + ((b[0] - a[0]) * s) / len, a[1] + ((b[1] - a[1]) * s) / len];
+        const d = dist(p, [0, 30]);
+        if (!best || d < best.d) best = { d, p, a, b, r };
+      }
+    }
+  }
+  if (!best) return { x: 0, z: 60, heading: 0 };
+  let hx = best.b[0] - best.a[0];
+  let hz = best.b[1] - best.a[1];
+  if (hx > 0) [hx, hz] = [-hx, -hz]; // drive west first: the square opens on the right
+  const len = Math.hypot(hx, hz);
+  // right-hand traffic: sit in the lane to the right of the centre line
+  const right = [-hz / len, hx / len];
+  const lane = Math.min(best.r.width / 4, 3.2);
+  return {
+    x: best.p[0] + right[0] * lane - (hx / len) * 55,
+    z: best.p[1] + right[1] * lane - (hz / len) * 55,
+    heading: Math.atan2(hx, hz), // the car faces +Z at heading 0
+    street: best.r.name,
+  };
+}
+const spawn = findSpawn();
+
+// --- write ----------------------------------------------------------------------------------
+const dm = (v) => Math.round(v * 10);
+function packRing(r) {
+  const out = [r.length, dm(r[0][0]), dm(r[0][1])];
+  let px = out[1];
+  let pz = out[2];
+  for (let i = 1; i < r.length; i++) {
+    const x = dm(r[i][0]);
+    const z = dm(r[i][1]);
+    out.push(x - px, z - pz);
+    px = x;
+    pz = z;
+  }
+  return out;
+}
+const ccw = (r) => (ringArea(r) < 0 ? r : r.slice().reverse()); // one winding for every ring
+const packPoly = (p, tol) => {
+  const outer = ccw(p.portal ? p.outer : simplifyRing(p.outer, tol));
+  const holes = p.holes.map((h) => ccw(simplifyRing(h, tol)));
+  return [holes.length, ...packRing(outer), ...holes.flatMap(packRing)];
+};
+// a portal's face index was taken on the ring as stored: keep it valid if ccw() reversed it
+for (const p of keptParts) {
+  if (!p.portal) continue;
+  if (ringArea(p.outer) >= 0) {
+    const n = p.outer.length;
+    const i = p.portal - 1;
+    p.outer = p.outer.slice().reverse();
+    p.portal = ((n - 2 - i + n) % n) + 1;
+  }
+}
+const out = {
+  v: 1,
+  origin: [ORIGIN.lat, ORIGIN.lon],
+  bounds: [dm(BOUNDS.minX), dm(BOUNDS.minZ), dm(BOUNDS.maxX), dm(BOUNDS.maxZ)],
+  attribution: `© OpenStreetMap contributors, ODbL. Map data of ${String(osm.osm3s?.timestamp_osm_base || '').slice(0, 10)}.`,
+  names,
+  spawn: { x: dm(spawn.x), z: dm(spawn.z), heading: +spawn.heading.toFixed(4), street: spawn.street ?? -1 },
+  // [kind, height dm, seed, hasParts, holes, ring...]
+  buildings: buildings
+    .filter((b) => inBounds(...centroid(b.outer), -150))
+    .map((b) => [b.kind, dm(b.h), b.id % 65536, b.hasParts ? 1 : 0, ...packPoly(b, 0.25)]),
+  // [kind, shape, height dm, min height dm, portal face + 1, holes, ring...]
+  parts: keptParts.map((p) => [p.kind, p.shape || 0, dm(p.h), dm(p.minH), p.portal || 0, ...packPoly(p, 0.12)]),
+  // [x, z, radius, base height, top height, ribbed] in dm
+  domes: domes.map((d) => [dm(d.x), dm(d.z), dm(d.r), dm(d.base), dm(d.top), d.ribbed]),
+  // [kind, width dm, name, oneway, n, x0, z0, deltas...]
+  roads: roads.map((r) => [r.kind, dm(r.width), r.name, r.oneway ? 1 : 0, ...packRing(r.pts)]),
+  areas: areas.map((a) => [a.kind, ...packRing(ccw(a.ring))]),
+  walls: walls.filter((w) => w.pts.length > 1).map((w) => [w.kind, dm(w.h), ...packRing(w.pts)]),
+  streams: streams.filter((s) => s.pts.length > 1).map((s) => [dm(s.width), ...packRing(s.pts)]),
+  trees: trees.flatMap((t) => [dm(t[0]), dm(t[1]), t[2]]),
+  lamps: lamps.flatMap((l) => [dm(l[0]), dm(l[1]), l[2]]),
+  crossings: crossings.flatMap((c) => [dm(c[0]), dm(c[1]), c[2], dm(c[3])]),
+  sights: sights.map((s) => [s.name, dm(s.x), dm(s.z), s.rank]),
+};
+mkdirSync(dirname(OUT), { recursive: true });
+const text = JSON.stringify(out);
+writeFileSync(OUT, text);
+
+const roadKm = (k) => (roads.filter((r) => k(r)).reduce((s, r) => s + r.pts.slice(1).reduce((t, p, i) => t + dist(p, r.pts[i]), 0), 0) / 1000).toFixed(1);
+console.log(`world          ${((BOUNDS.maxX - BOUNDS.minX) / 1000).toFixed(2)} x ${((BOUNDS.maxZ - BOUNDS.minZ) / 1000).toFixed(2)} km`);
+console.log(`buildings      ${out.buildings.length} (${buildings.filter((b) => b.hasParts).length} drawn in parts)`);
+console.log(`  by kind      ${Object.entries(KIND).map(([k, v]) => `${k} ${buildings.filter((b) => b.kind === v).length}`).join(', ')}`);
+console.log(`parts          ${out.parts.length} kept of ${parts.length}; domes ${domes.length} (${domes.filter((d) => d.ribbed).length} ribbed); minarets ${keptParts.filter((p) => p.shape === SHAPE.minaret).length}; portals ${keptParts.filter((p) => p.portal).length}`);
+console.log(`roads          ${roads.length}: main ${roadKm((r) => r.kind <= 2)} km, streets ${roadKm((r) => r.kind === 3 || r.kind === 4)} km, on foot ${roadKm((r) => r.kind >= 5)} km; ${names.length} names`);
+console.log(`areas          ${areas.length}; walls ${out.walls.length}; streams ${out.streams.length}`);
+console.log(`trees          ${trees.length} (${mappedTrees} mapped, the rest placed by rule); lamps ${lamps.length}; crossings ${crossings.length}`);
+console.log(`sights         ${sights.length}: ${sights.filter((s) => s.rank === 0).map((s) => s.name).join(' | ')}`);
+console.log(`spawn          ${spawn.x.toFixed(1)}, ${spawn.z.toFixed(1)} heading ${((spawn.heading * 180) / Math.PI).toFixed(0)} deg on ${names[spawn.street] ?? '?'}`);
+console.log(`written        ${OUT.replace(root, '.')}  ${(text.length / 1024).toFixed(0)} kB`);

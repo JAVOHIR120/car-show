@@ -1503,3 +1503,225 @@ kbd {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- street ride */
+
+.ride-btn {
+  height: 42px;
+  padding: 0 16px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 21px;
+  border: 1px solid rgba(255, 74, 28, 0.6);
+  background: var(--panel);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  transition: background 0.2s, color 0.2s, transform 0.15s var(--ease-out);
+}
+
+.ride-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ride-btn:hover {
+  background: var(--accent-soft);
+}
+
+.ride-btn:active {
+  transform: scale(0.96);
+}
+
+.ride-btn[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #160702;
+}
+
+.ride-tool,
+.pad--steer,
+.where,
+.map,
+.keys--ride {
+  display: none;
+}
+
+.is-ride .ride-tool,
+.is-ride .pad--steer {
+  display: grid;
+}
+
+.is-ride .keys--ride {
+  display: flex;
+}
+
+.is-ride .info,
+.is-ride .views,
+.is-ride .shifter,
+.is-ride #btn-horn,
+.is-ride .keys--show {
+  display: none;
+}
+
+.pad--steer svg {
+  width: 30px;
+  height: 30px;
+}
+
+.where,
+.map {
+  position: absolute;
+  z-index: 1;
+}
+
+.is-ride .where {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  top: calc(var(--pad) * 0.8);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(46vw, 520px);
+  padding: 8px 18px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--line-soft);
+  background: var(--panel);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  text-align: center;
+  pointer-events: none;
+}
+
+.where b {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.where span {
+  font-size: 12.5px;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.where span:empty {
+  display: none;
+}
+
+.is-ride .map {
+  display: block;
+  top: calc(var(--pad) * 0.8 + 56px);
+  right: var(--pad);
+  width: 176px;
+  pointer-events: none;
+}
+
+.map canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.map small {
+  display: block;
+  margin-top: 5px;
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+@media (max-width: 899px) {
+  .ride-btn {
+    padding: 0 12px 0 10px;
+    font-size: 13px;
+    letter-spacing: 0.12em;
+  }
+
+  .is-ride .keys--ride {
+    display: none;
+  }
+
+  .is-ride .where {
+    top: calc(var(--pad) * 0.8 + 52px);
+    left: var(--pad);
+    transform: none;
+    align-items: flex-start;
+    text-align: left;
+    max-width: calc(100vw - 2 * var(--pad) - 128px);
+    padding: 7px 12px 8px;
+  }
+
+  .where b {
+    font-size: 15px;
+  }
+
+  .is-ride .map {
+    top: calc(var(--pad) * 0.8 + 52px);
+    width: 112px;
+  }
+
+  /* the bottom row: engine, then the two halves of the wheel under the left thumb */
+  .is-ride .cockpit__side--left {
+    gap: 10px;
+  }
+
+  .is-ride .start-btn {
+    flex: 0.9;
+  }
+
+  .is-ride .pad--steer {
+    width: 84px;
+    flex: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .is-ride .where {
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    align-items: center;
+    text-align: center;
+    max-width: 38vw;
+    padding: 4px 12px 5px;
+  }
+
+  .where b {
+    font-size: 14px;
+  }
+
+  .is-ride .map {
+    top: 50px;
+    width: 96px;
+  }
+
+  .map small {
+    display: none;
+  }
+
+  .is-ride .pad--steer {
+    width: 64px;
+  }
+}

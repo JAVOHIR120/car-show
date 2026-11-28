@@ -21,6 +21,14 @@ const ICONS = {
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.2" r="1.35" fill="currentColor"/><path d="M12 11v6.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   horn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10v4h2.8l6.2 4V6l-6.2 4H3.5z" fill="currentColor"/><path d="M15.5 9.2c1 .7 1.6 1.7 1.6 2.8s-.6 2.1-1.6 2.8M18.3 6.6c1.8 1.3 2.9 3.2 2.9 5.4s-1.1 4.1-2.9 5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  wheel:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><path d="M12 14.1V20.4M10 11.4L3.8 9.6M14 11.4l6.2-1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  camera:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.2h3.2l1.5-2.2h6.6l1.5 2.2H20a1 1 0 0 1 1 1v8.6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.2a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>',
+  reset:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.6 4.6v3.8h3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-8 7 8 7z" fill="currentColor"/></svg>',
+  right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7z" fill="currentColor"/></svg>',
   power:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 6.6a7.2 7.2 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
@@ -47,7 +55,8 @@ function el(tag, attrs = {}, html = '') {
 export class Hud {
   /**
    * @param {HTMLElement} root
-   * @param {object} handlers onStartStop, onThrottle, onBrake, onShift, onHorn, onView, onPaint, onMute, onCar
+   * @param {object} handlers onStartStop, onThrottle, onBrake, onShift, onHorn, onView, onPaint, onMute, onCar,
+   *        and for the street ride: onRide, onSteer (-1 right .. 1 left), onCamera, onReset
    */
   constructor(root, handlers) {
     this.root = root;
@@ -57,6 +66,8 @@ export class Hud {
     this._speedText = '';
     this._rpmMax = 8000;
     this._keysDown = new Set();
+    this.mode = 'show'; // 'show' on the turntable, 'ride' on the street
+    this._steerKeys = { left: false, right: false };
     this._build();
     this._bindKeys();
   }
@@ -66,10 +77,16 @@ export class Hud {
       <header class="top">
         <div class="brand"><span class="brand__mark">CAR SHOW</span><span class="brand__sub">3D ko‘rgazma</span></div>
         <div class="top__actions">
+          <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Samarqand ko‘chalarida sayr">${ICONS.wheel}<span id="ride-label">Sayr</span></button>
+          <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Kamerani almashtirish (C)">${ICONS.camera}</button>
+          <button class="icon-btn ride-tool" id="btn-reset" type="button" aria-label="Yo‘lga qaytarish (R)">${ICONS.reset}</button>
           <button class="icon-btn" id="btn-info" type="button" aria-expanded="false" aria-controls="credits" aria-label="Manbalar va litsenziyalar">${ICONS.info}</button>
           <button class="icon-btn" id="btn-sound" type="button" aria-pressed="false" aria-label="Ovozni o‘chirish yoki yoqish (M)">${ICONS.sound}</button>
         </div>
       </header>
+
+      <div class="where" id="where" aria-live="polite"><b id="where-street"></b><span id="where-sight"></span></div>
+      <div class="map" id="map"><canvas id="minimap" role="img" aria-label="Xarita"></canvas><small>© OpenStreetMap</small></div>
 
       <aside class="credits" id="credits" aria-label="Manbalar va litsenziyalar" hidden>
         <h2 class="credits__title">Manbalar</h2>
@@ -105,6 +122,8 @@ export class Hud {
             <span class="start-btn__label"><b>ENGINE</b><i id="start-label">START</i></span>
           </button>
           <button class="pad" id="btn-horn" type="button" aria-label="Signal (H)">${ICONS.horn}<span>Signal</span></button>
+          <button class="pad pad--steer" id="btn-left" type="button" aria-label="Rul chapga">${ICONS.left}</button>
+          <button class="pad pad--steer" id="btn-right" type="button" aria-label="Rul o‘ngga">${ICONS.right}</button>
         </div>
 
         <div class="cluster" id="cluster">
@@ -128,7 +147,17 @@ export class Hud {
           </div>
         </div>
 
-        <div class="keys" aria-hidden="true">
+        <div class="keys keys--ride" aria-hidden="true">
+          <span><kbd>W</kbd> gaz</span>
+          <span><kbd>S</kbd> tormoz · to‘xtagach orqaga</span>
+          <span><kbd>A</kbd><kbd>D</kbd> rul</span>
+          <span><kbd>C</kbd> kamera</span>
+          <span><kbd>R</kbd> yo‘lga qaytish</span>
+          <span><kbd>H</kbd> signal</span>
+          <span><kbd>E</kbd> dvigatel</span>
+        </div>
+
+        <div class="keys keys--show" aria-hidden="true">
           <span><kbd>E</kbd> dvigatel</span>
           <span><kbd>↑</kbd> gaz</span>
           <span><kbd>↓</kbd> tormoz</span>
@@ -173,6 +202,15 @@ export class Hud {
       credits: $('credits'),
       creditsList: $('credits-list'),
       left: this.root.querySelector('.cockpit__side--left'),
+      ride: $('btn-ride'),
+      rideLabel: $('ride-label'),
+      cam: $('btn-cam'),
+      reset: $('btn-reset'),
+      steerLeft: $('btn-left'),
+      steerRight: $('btn-right'),
+      whereStreet: $('where-street'),
+      whereSight: $('where-sight'),
+      minimap: $('minimap'),
     };
 
     const d = this.dom;
@@ -192,6 +230,11 @@ export class Hud {
     this._hold(d.gas, (on) => this.h.onThrottle(on ? 1 : 0));
     this._hold(d.brake, (on) => this.h.onBrake(on ? 1 : 0));
     this._hold(d.horn, (on) => this.h.onHorn(on));
+    d.ride.addEventListener('click', () => this.h.onRide?.());
+    d.cam.addEventListener('click', () => this.h.onCamera?.());
+    d.reset.addEventListener('click', () => this.h.onReset?.());
+    this._hold(d.steerLeft, (on) => this._steer('left', on));
+    this._hold(d.steerRight, (on) => this._steer('right', on));
 
     // A button clicked with the mouse or a finger must not keep the keyboard focus: otherwise
     // the next Space (gas) or Enter (engine) would also "press" that button again.
@@ -234,6 +277,37 @@ export class Hud {
     button.addEventListener('blur', () => set(false));
   }
 
+  /** Left and right can be held together: they cancel. */
+  _steer(side, on) {
+    this._steerKeys[side] = on;
+    this.dom.steerLeft.classList.toggle('is-down', this._steerKeys.left);
+    this.dom.steerRight.classList.toggle('is-down', this._steerKeys.right);
+    this.h.onSteer?.((this._steerKeys.left ? 1 : 0) - (this._steerKeys.right ? 1 : 0));
+  }
+
+  /** 'show' on the turntable, 'ride' on the street: other panels, other keys. */
+  setMode(mode) {
+    this.mode = mode;
+    const ride = mode === 'ride';
+    this.root.classList.toggle('is-ride', ride);
+    this.dom.ride.setAttribute('aria-pressed', ride ? 'true' : 'false');
+    this.dom.rideLabel.textContent = ride ? 'Zalga' : 'Sayr';
+    this.dom.ride.setAttribute('aria-label', ride ? 'Ko‘rgazma zaliga qaytish' : 'Samarqand ko‘chalarida sayr');
+    this._steerKeys.left = this._steerKeys.right = false;
+    this._steer('left', false);
+    if (ride) this.setCreditsOpen(false);
+  }
+
+  /** The street the car is on and the sight near by (ride). */
+  setWhere(street, sight) {
+    this.dom.whereStreet.textContent = street || 'Samarqand';
+    this.dom.whereSight.textContent = sight || '';
+  }
+
+  get mapCanvas() {
+    return this.dom.minimap;
+  }
+
   _bindKeys() {
     const viewKeys = Object.keys(VIEW_LABELS);
     this._onKeyDown = (e) => {
@@ -254,14 +328,20 @@ export class Hud {
       } else if (c === 'ArrowDown' || c === 'KeyS') {
         this.dom.brake.classList.add('is-down');
         this.h.onBrake(1);
-      } else if (c === 'ArrowRight' || c === 'KeyD') this.h.onShift(1);
-      else if (c === 'ArrowLeft' || c === 'KeyA') this.h.onShift(-1);
+      } else if (c === 'ArrowRight' || c === 'KeyD') {
+        if (this.mode === 'ride') this._steer('right', true);
+        else this.h.onShift(1);
+      } else if (c === 'ArrowLeft' || c === 'KeyA') {
+        if (this.mode === 'ride') this._steer('left', true);
+        else this.h.onShift(-1);
+      } else if (this.mode === 'ride' && c === 'KeyC') this.h.onCamera?.();
+      else if (this.mode === 'ride' && c === 'KeyR') this.h.onReset?.();
       else if (c === 'KeyE' || c === 'Enter') this.h.onStartStop();
       else if (c === 'KeyH') {
         this.dom.horn.classList.add('is-down');
         this.h.onHorn(true);
       } else if (c === 'KeyM') this.h.onMute();
-      else if (/^Digit[1-7]$/.test(c)) this.h.onView(viewKeys[Number(c.slice(5)) - 1]);
+      else if (this.mode !== 'ride' && /^Digit[1-7]$/.test(c)) this.h.onView(viewKeys[Number(c.slice(5)) - 1]);
     };
     this._onKeyUp = (e) => {
       const c = e.code;
@@ -275,6 +355,10 @@ export class Hud {
       } else if (c === 'KeyH') {
         this.dom.horn.classList.remove('is-down');
         this.h.onHorn(false);
+      } else if (c === 'ArrowRight' || c === 'KeyD') {
+        if (this.mode === 'ride') this._steer('right', false);
+      } else if (c === 'ArrowLeft' || c === 'KeyA') {
+        if (this.mode === 'ride') this._steer('left', false);
       }
     };
     this._onBlur = () => {
@@ -283,6 +367,8 @@ export class Hud {
       this.h.onThrottle(0);
       this.h.onBrake(0);
       this.h.onHorn(false);
+      this._steerKeys.left = this._steerKeys.right = false;
+      this._steer('left', false);
       for (const b of [this.dom.gas, this.dom.brake, this.dom.horn]) b.classList.remove('is-down');
     };
     window.addEventListener('keydown', this._onKeyDown);
@@ -330,6 +416,9 @@ export class Hud {
       ['Ovoz', config.audioCredit],
       ['Signal', config.hornCredit],
       ['Yorug‘lik', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
+      ['Shahar xaritasi', '© OpenStreetMap contributors · ODbL'],
+      ['Registon', 'Dron-skan: Global Digital Heritage · CC BY-NC 4.0'],
+      ['Osmon', '“Kloofendal 48d Partly Cloudy (Pure Sky)” · Poly Haven · CC0'],
       ['Shrift', 'Barlow · Jeremy Tribby · SIL OFL 1.1'],
     ];
     for (const [k, v] of sources) {
@@ -370,6 +459,7 @@ export class Hud {
    * name and any text length.
    */
   fit() {
+    if (this.mode === 'ride') return;
     const info = this.dom.info;
     info.classList.remove('is-tight', 'is-tighter');
     const limit = () => {
@@ -440,7 +530,7 @@ export class Hud {
       this._needleDeg = deg;
       this._needle.style.transform = `rotate(${deg.toFixed(2)}deg)`;
     }
-    const gearText = gear === 0 ? 'N' : String(gear);
+    const gearText = gear === 0 ? 'N' : String(gear); // 'R' comes as it is
     if (gearText !== this._gearText) {
       this._gearText = gearText;
       this.dom.gear.textContent = gearText;
@@ -487,6 +577,7 @@ export class Hud {
    * the chips are see-through, so they count for only part of their width.
    */
   insets() {
+    if (this.mode === 'ride') return { left: 0, right: 0, top: 0, bottom: 0 };
     const W = window.innerWidth;
     const H = window.innerHeight;
     const cockpit = this.dom.cockpit.getBoundingClientRect();

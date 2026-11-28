@@ -1,4 +1,4 @@
-import { Box3, BufferGeometry, Color, Group, MathUtils, MeshPhysicalMaterial, Sphere, Vector3 } from 'three';
+import { Box3, BufferGeometry, Color, Group, MathUtils, MeshPhysicalMaterial, Quaternion, Sphere, Vector3 } from 'three';
 import { collectPoints, fitWheel, partOnAxle, spokeCount } from './wheelAxis.js';
 import { SPIN_BLUR_COPIES, spinBlurMaterial } from './spinBlur.js';
 
@@ -8,6 +8,8 @@ const BLUR_FROM = MathUtils.degToRad(0.2);
 const X_AXIS = new Vector3(1, 0, 0);
 const _box = new Box3();
 const _v = new Vector3();
+const _up = new Vector3(0, 1, 0);
+const _steerQuat = new Quaternion();
 
 const matches = (name, pattern) => (pattern ? pattern.test(name ?? '') : false);
 const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
@@ -123,6 +125,7 @@ export class CarRig {
     this._pitchVel = 0;
     this._lightLevel = 0;
     this._lightGoal = 0;
+    this._steer = 0;
 
     this._build(gltf.scene, maxAnisotropy);
   }
@@ -428,6 +431,8 @@ export class CarRig {
       pattern: spokeCount(points, fit), // { spokes, finest }
       trued,
       driven,
+      front: !rear,
+      rest: pivot.quaternion.clone(), // the axle as built: steering turns from here
       angle: 0,
       samples: this.keepWheelSamples ? points : null,
     });
@@ -507,8 +512,11 @@ export class CarRig {
 
   /**
    * @param {number} dt seconds (already clamped)
-   * @param {{wheelOmega:number, rollTorque:number, accel:number, viewer?:Vector3}} s physical state from
-   *        the drivetrain, plus the camera position (world) when the caller has one
+   * @param {{wheelOmega:number, rollTorque:number, accel:number, viewer?:Vector3, rolling?:boolean,
+   *        steer?:number, lateral?:number}} s physical state from the drivetrain, plus the camera
+   *        position (world) when the caller has one. On the street the car really moves:
+   *        `rolling` turns all four wheels, `steer` (radians, + to the car's left) turns the
+   *        front ones, `lateral` (g, + to the left) leans the body out of the bend.
    * @returns {boolean} true while anything is still moving
    */
   update(dt, s, reducedMotion = false) {
@@ -525,7 +533,7 @@ export class CarRig {
       // Wheels on the far side of the body show no face to the camera: one copy is enough there.
       const viewerX = s.viewer ? this.root.worldToLocal(_v.copy(s.viewer)).x : 0;
       for (const w of this.wheels) {
-        if (!w.driven) continue;
+        if (!w.driven && !s.rolling) continue;
         const side = w.pivot.position.x;
         const b = copies < 2 || viewerX * Math.sign(side) < -Math.abs(side) ? null : w.blur;
         // Both sides keep the same rate, so the car never shows two wheel speeds at once.
@@ -557,8 +565,18 @@ export class CarRig {
       }
     }
 
+    // Steering: the front axles turn about the car's vertical.
+    const steer = s.steer ?? 0;
+    if (steer !== this._steer) {
+      this._steer = steer;
+      _steerQuat.setFromAxisAngle(_up, steer);
+      for (const w of this.wheels) if (w.front) w.pivot.quaternion.copy(w.rest).premultiply(_steerQuat);
+      active = true;
+    }
+
     // Body reactions: a damped spring toward the torque / squat targets.
-    const rollGoal = reducedMotion ? 0 : MathUtils.clamp(s.rollTorque, -1, 1) * 0.007;
+    const lean = MathUtils.clamp(s.lateral ?? 0, -1.3, 1.3) * 0.036; // two degrees a g, outwards
+    const rollGoal = reducedMotion ? 0 : MathUtils.clamp(s.rollTorque, -1, 1) * 0.007 + lean;
     const pitchGoal = reducedMotion ? 0 : MathUtils.clamp(s.accel / 9, -1, 1) * -0.011;
     const k = 190;
     const c = 15;

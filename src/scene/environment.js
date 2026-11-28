@@ -24,7 +24,7 @@ const FLOOR_RADIUS = 26;
 // Infinity in half floats or sparkle in rough reflections.
 const HDR_PEAK = 400;
 
-function clampHalfFloatPeaks(texture, cap) {
+export function clampHalfFloatPeaks(texture, cap) {
   const data = texture.image.data;
   if (!(data instanceof Uint16Array)) return;
   const capBits = DataUtils.toHalfFloat(cap);

@@ -41,17 +41,25 @@ class App {
     this.muted = false;
     this.busy = false;
     this._hornHeld = false;
+    this.ride = null; // the street ride (src/ride), loaded the first time it is asked for
 
     this.hud = new Hud($('ui'), {
       onStartStop: () => this.toggleEngine(),
       onThrottle: (v) => this.setThrottle(v),
-      onBrake: (v) => this.sim && (this.sim.brake = v),
+      onBrake: (v) => {
+        if (this.ride?.active) this.ride.input.brake = v;
+        else if (this.sim) this.sim.brake = v;
+      },
       onShift: (dir) => this.shift(dir),
+      onRide: () => this.toggleRide(),
+      onSteer: (v) => this.ride && (this.ride.input.steer = v),
+      onCamera: () => this.ride?.active && this.hud.toast(`Kamera: ${this.ride.nextView()}`),
+      onReset: () => this.ride?.active && this.ride.reset(),
       onHorn: (on) => this.horn(on),
       onView: (name) => this.setView(name),
       onPaint: (i) => this.setPaint(i),
       onMute: () => this.toggleMute(),
-      onCar: (dir) => this.loadCar((this.index + dir + CARS.length) % CARS.length),
+      onCar: (dir) => !this.ride?.active && this.loadCar((this.index + dir + CARS.length) % CARS.length),
     });
 
     this.stage.onFrame = (dt) => this.frame(dt);
@@ -70,6 +78,47 @@ class App {
     setProgress(1, 'Tayyor');
     $('loader').classList.add('is-hidden');
     $('ui').classList.add('is-ready');
+    if (new URLSearchParams(location.search).get('ride') === '1') this.toggleRide();
+  }
+
+  /** Out to the street, or back to the hall. The city loads the first time. */
+  async toggleRide() {
+    if (this.busy || !this.car) return;
+    const url = new URL(window.location.href);
+    if (this.ride?.active) {
+      this.ride.exit();
+      this.hud.setMode('show');
+      url.searchParams.delete('ride');
+      window.history.replaceState(null, '', url);
+      this.applyInsets();
+      this.setView(this.view);
+      return;
+    }
+    this.busy = true;
+    const loader = $('loader');
+    const pressed = performance.now();
+    loader.classList.remove('is-hidden');
+    setProgress(0.04, 'Samarqand yuklanmoqda…');
+    try {
+      const { Ride } = await import('./ride/ride.js');
+      this.ride ??= new Ride(this);
+      await this.ride.load((f) => setProgress(0.04 + 0.94 * f));
+      this.ride.enter(this.hud.mapCanvas);
+      this.hud.setMode('ride');
+      url.searchParams.set('ride', '1');
+      window.history.replaceState(null, '', url);
+      this.stage.setInsets(this.hud.insets());
+      setProgress(1, 'Tayyor');
+    } catch (err) {
+      console.error(err);
+      this.hud.toast('Shaharni yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+    } finally {
+      loader.classList.add('is-hidden');
+      this.busy = false;
+    }
+    // asked for with a click: the engine may start by itself (a page opened on ?ride=1 has no
+    // gesture yet, and the browser would refuse the sound)
+    if (this.ride?.active && this.sim?.state === 'off' && navigator.userActivation?.isActive && performance.now() - pressed < 60000) this.toggleEngine();
   }
 
   /** Swap the car on the turntable: model and its sound set load together. */
@@ -207,7 +256,8 @@ class App {
   }
 
   setThrottle(v) {
-    this.throttleTarget = v;
+    if (this.ride?.active) this.ride.input.gas = v; // the ride works the pedal itself (reverse, gears)
+    else this.throttleTarget = v;
     if (v > 0) {
       if (this.sim?.state === 'off') this.hud.toast('Avval dvigatelni yoqing: START yoki E');
       else this.audio.handover(); // ignored while the starter is still cranking
@@ -216,7 +266,7 @@ class App {
 
   async shift(dir) {
     const sim = this.sim;
-    if (!sim || this.busy) return;
+    if (!sim || this.busy || this.ride?.active) return; // on the street the gearbox is automatic
     await this.unlockAudio(); // so the lever clunks even before the engine was ever started
     if (this.sim !== sim) return;
     if (dir > 0) sim.shiftUp();
@@ -289,12 +339,15 @@ class App {
   frame(dt) {
     const sim = this.sim;
     if (!sim) return { active: false, wheelOmega: 0, rollTorque: 0, accel: 0 };
+    const ride = this.ride?.active ? this.ride : null;
     // Fixed sub-steps: the same physics at any frame rate.
     let remaining = dt;
     while (remaining > 1e-6) {
       const step = Math.min(remaining, SIM_STEP);
+      if (ride) ride.control(step);
       sim.throttle = approach(sim.throttle, this.throttleTarget, 16, step);
       sim.update(step);
+      if (ride) ride.move(step);
       remaining -= step;
     }
     if (sim.state === 'running' || sim.state === 'starting') {
@@ -307,13 +360,13 @@ class App {
     }
     this.hud.update({
       rpm: sim.rpm,
-      gear: sim.gear,
+      gear: ride?.reverse ? 'R' : sim.gear,
       speedKmh: sim.speedKmh,
       redline: sim.spec.redline,
       state: sim.state,
       shifting: sim.shifting,
     });
-    return {
+    const state = {
       // The car reports its own motion (wheels, body, lamps); an idling engine alone changes
       // nothing in the picture, so it must not keep the GPU drawing.
       active: false,
@@ -321,6 +374,7 @@ class App {
       rollTorque: sim.gear === 0 || sim.shifting ? sim.rpmRate / 9000 : sim.rpmRate / 26000,
       accel: sim.accel,
     };
+    return ride ? ride.bodyState(state) : state;
   }
 }
 
