@@ -40,6 +40,50 @@ drag to orbit, wheel or pinch to zoom.
 
 three.js is pinned to 0.187.0. Tone mapping is `NeutralToneMapping` so paint colours stay true.
 
+## The street ride (Samarkand)
+
+"Sayr" in the top bar (or `?ride=1` in the address) takes the car out of the hall onto the
+streets of Samarkand. The street plan is the real one; the three great monuments are real
+photogrammetry scans; the rest is built by rule. `CREDITS.md` says exactly which is which, and
+carries the licence warning (the scans are non-commercial).
+
+Controls on the street: `W`/`↑` throttle, `S`/`↓` brake (held at a standstill: reverse),
+`A` `D` or `←` `→` steer, `C` camera (four views), `R` back onto the road, drag to look round.
+The gearbox is automatic there.
+
+| Part | File |
+|---|---|
+| Fetch the map (Overpass, four quarters of the city) | `tools/city/fetch-city.sh` |
+| Map to city file: footprints, heights, roads, names, parks; trees, lamps, yard walls by rule | `tools/city/build-city.mjs` → `public/city/samarkand.json` |
+| Read the city file | `src/ride/cityData.js` |
+| The city as a scene, built square by square round the car; sky, sun, shadows, haze | `src/ride/city.js` |
+| Geometry kit (ribbons, polygons, walls) | `src/ride/geom.js` |
+| Facade sheets, gates, plaster, historic tiles (drawn on canvases) | `src/ride/textures.js` |
+| Photo-scanned ground, wall and roof surfaces | `src/ride/materials.js` |
+| Trees: leaf cards from real leaf photos, three shapes, three levels of detail | `src/ride/trees.js` |
+| Monuments without a scan (portals, minarets, domes from the mapped parts) | `src/ride/landmarks.js` |
+| The scans: fit to the map, crop, level | `src/ride/scans.js`, `src/ride/scans/*.json` |
+| What the car and camera can hit; which street this is | `src/ride/collision.js` |
+| The car on the road (bicycle model, grip, walls) | `src/ride/vehicle.js` |
+| Corner map | `src/ride/minimap.js` |
+| The ride itself: load, enter, leave, gearbox, cameras | `src/ride/ride.js` |
+
+Rebuild the city file after changing the rules (needs the map dump in `assets-src/city/`,
+which is not in the repository; `fetch-city.sh` brings it back):
+
+```
+node tools/city/build-city.mjs
+```
+
+The city is 15.4 × 13.3 km with 91,878 buildings; only the squares (400 m) within 1.3 km of the
+eye are built (0.76 km at low quality), one per frame, and dropped again behind the car.
+Measured on an RTX 3050 laptop at desktop size while driving through the old town: median
+frame 5 ms, worst 18 ms (a square being built).
+
+In the dev console (`npm run dev`), `__show.rideShot(name, eye, look, fov)` saves a street view
+to `_snaps/`, and `__show.fitScan` / `fitShape` / `scanRegion` are the tools that fitted the
+scans to the map.
+
 ## Wheels
 
 A wheel is never trusted as drawn. For each one the rig measures its real axis from the tyre

@@ -12,8 +12,12 @@
 import { Group, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { assetUrl } from '../assetUrl.js';
 import registan from './scans/registan.json';
+import bibixonim from './scans/bibixonim.json';
+import gurAmir from './scans/gur-amir.json';
 
-export const SCANS = [registan];
+/** Every scan there is a file for; one still being fitted is marked `draft` and stays out of the city. */
+export const ALL_SCANS = [registan, bibixonim, gurAmir];
+export const SCANS = ALL_SCANS.filter((s) => !s.draft);
 
 /** Fast "is this point inside the outline": the outline drawn once on a one-metre grid. */
 export function regionOf(scan) {

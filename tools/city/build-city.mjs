@@ -4,17 +4,18 @@
 //
 //   node tools/city/build-city.mjs            -> public/city/samarkand.json  (+ a report)
 //
-// Source: assets-src/city/samarkand.osm.json, fetched with assets-src/city/query.overpassql.
+// Source: assets-src/city/samarkand_<n>.osm.json, the whole city in four quarters, fetched by
+// tools/city/fetch-city.sh.
 // Map data © OpenStreetMap contributors, Open Database Licence (ODbL).
 //
 // Axes: +X east, +Z south (so north is -Z), metres from the middle of the Registan square.
 // Everything is written as integer decimetres; rings are a start point and deltas.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const SRC = join(root, 'assets-src/city/samarkand.osm.json');
+const SRC_DIR = join(root, 'assets-src/city');
 const OUT = join(root, 'public/city/samarkand.json');
 
 export const ORIGIN = { lat: 39.6547, lon: 66.9757 }; // the Registan square
@@ -23,8 +24,9 @@ const KZ = 110574;
 const project = (p) => [(p.lon - ORIGIN.lon) * KX, -(p.lat - ORIGIN.lat) * KZ];
 // The ride's world: what was downloaded, less a margin where ways are cut off.
 const BOUNDS = (() => {
-  const [x0, z1] = project({ lat: 39.644, lon: 66.95 });
-  const [x1, z0] = project({ lat: 39.668, lon: 66.993 });
+  // the whole city, as fetched (tools/city/fetch-city.sh)
+  const [x0, z1] = project({ lat: 39.6, lon: 66.88 });
+  const [x1, z0] = project({ lat: 39.72, lon: 67.06 });
   return { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
 })();
 
@@ -189,8 +191,25 @@ class Grid {
 }
 
 // --- read -----------------------------------------------------------------------------------
-const osm = JSON.parse(readFileSync(SRC, 'utf8'));
-const elements = osm.elements;
+// The quarters overlap along their seams: every element once.
+const elements = [];
+let osmDate = '';
+{
+  const seen = new Set();
+  const files = readdirSync(SRC_DIR).filter((f) => /^samarkand_\d+\.osm\.json$/.test(f)).sort();
+  if (!files.length) throw new Error('no map files: run tools/city/fetch-city.sh first');
+  for (const f of files) {
+    const part = JSON.parse(readFileSync(join(SRC_DIR, f), 'utf8'));
+    osmDate = String(part.osm3s?.timestamp_osm_base || osmDate).slice(0, 10);
+    for (const e of part.elements) {
+      const key = e.type[0] + e.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      elements.push(e);
+    }
+  }
+  console.log(`read           ${files.length} files, ${elements.length} elements`);
+}
 const nameOf = (t) => t['name:uz'] || t.name || t['name:en'] || t['name:ru'] || '';
 
 /** Outer rings with their holes, from a way or a multipolygon relation. */
@@ -392,7 +411,24 @@ for (const e of elements) {
   if (kind <= 2) width = Math.max(width, ROAD_WIDTH[kind] * 0.75);
   const line = simplifyLine(cleanLine(pts), kind >= 5 ? 0.35 : 0.2);
   if (line.length < 2) continue;
-  roads.push({ id: e.id, kind, width, name: nameId(nameOf(t)), pts: line, oneway: t.oneway === 'yes' });
+  // A long way goes in as pieces of at most 300 m: the ride builds the city square by square
+  // around the car, and a piece belongs to the square its middle lies in.
+  let piece = [line[0]];
+  let run = 0;
+  const flush = () => {
+    if (piece.length >= 2) roads.push({ id: e.id * 16 + (roads.length % 16), kind, width, name: nameId(nameOf(t)), pts: piece, oneway: t.oneway === 'yes' });
+  };
+  for (let i = 1; i < line.length; i++) {
+    const d = dist(line[i - 1], line[i]);
+    if (run + d > 300 && piece.length >= 2) {
+      flush();
+      piece = [line[i - 1]];
+      run = 0;
+    }
+    piece.push(line[i]);
+    run += d;
+  }
+  flush();
 }
 function cleanLine(pts) {
   const out = [];
@@ -546,6 +582,113 @@ for (const a of areas) {
   }
 }
 
+// --- the mahalla: courtyard walls, and the trees behind them ----------------------------------
+// A street of the old quarters runs between courtyard walls, a gate to every yard, and the
+// yards are full of fruit trees. The map has the houses and the streets, hardly a wall and not
+// one yard tree: both are PLACED here by rule, where houses stand along a street.
+const homeGrid = new Grid(40);
+for (const b of buildings) {
+  if (b.kind !== KIND.house) continue;
+  const c = centroid(b.outer);
+  homeGrid.insertBox({ minX: c[0], maxX: c[0], minZ: c[1], maxZ: c[1] }, c);
+}
+const greenGrid = new Grid(60);
+for (const a of areas) if (a.kind === AREA.park || a.kind === AREA.wood || a.kind === AREA.grave) greenGrid.insertBox(bbox(a.ring), a.ring);
+function homesNear(x, z, r) {
+  let n = 0;
+  for (const c of homeGrid.near(x, z, r)) if (Math.hypot(c[0] - x, c[1] - z) < r) n++;
+  return n;
+}
+/** Free of buildings (by `clear`), of every road but `self` (by its class), of squares and parks. */
+function yardSpot(x, z, clear, self, mainPad, streetPad) {
+  if (!inBounds(x, z, 6)) return false;
+  for (const ring of solidGrid.near(x, z, clear + 1)) {
+    if (inRing([x, z], ring)) return false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (distToSegment([x, z], ring[j], ring[i]) < clear) return false;
+  }
+  for (const s of roadGrid.near(x, z, 14)) {
+    if (s.r === self) continue;
+    const pad = s.r.kind <= 2 ? mainPad : s.r.kind <= 4 ? streetPad : 0.6;
+    if (distToSegment([x, z], s.a, s.b) < s.r.width / 2 + pad) return false;
+  }
+  for (const ring of plazaGrid.near(x, z, 1)) if (inRing([x, z], ring)) return false;
+  for (const ring of greenGrid.near(x, z, 1)) if (inRing([x, z], ring)) return false;
+  return true;
+}
+let yardWallKm = 0;
+let yardWalls = 0;
+for (const r of roads) {
+  if (r.kind > ROAD.residential) continue;
+  // behind the pavement and the row of trees on a main street; a verge back from the kerb in a lane
+  const off = r.width / 2 + (r.kind <= 2 ? 4.4 : 2);
+  for (const side of [-1, 1]) {
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const line = simplifyLine(run, 0.15);
+        const len = line.slice(1).reduce((s, p, i) => s + dist(p, line[i]), 0);
+        if (len >= 7) {
+          walls.push({ kind: 3, h: 2.1 + rnd(r.id, yardWalls) * 0.5, pts: line });
+          yardWalls++;
+          yardWallKm += len / 1000;
+        }
+      }
+      run = [];
+    };
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i];
+      const b = r.pts[i + 1];
+      const len = dist(a, b);
+      if (len < 0.5) continue;
+      const dx = (b[0] - a[0]) / len;
+      const dz = (b[1] - a[1]) / len;
+      const steps = Math.max(1, Math.round(len / 2));
+      for (let k = i === 0 ? 0 : 1; k <= steps; k++) {
+        const s = (k / steps) * len;
+        const x = a[0] + dx * s - dz * off * side;
+        const z = a[1] + dz * s + dx * off * side;
+        // On the inside of a bend the offset lands on the street's own next stretch: a wall
+        // stands at least its full distance from every stretch of its street.
+        let own = true;
+        for (let j = 0; own && j < r.pts.length - 1; j++) if (j !== i && distToSegment([x, z], r.pts[j], r.pts[j + 1]) < off - 0.05) own = false;
+        if (own && homesNear(x, z, 45) >= 2 && yardSpot(x, z, 0.9, r, 4.2, 1.2)) run.push([x, z]);
+        else flush();
+      }
+    }
+    flush();
+  }
+}
+let yardTrees = 0;
+for (const b of buildings) {
+  if (b.kind !== KIND.house) continue;
+  const c = centroid(b.outer);
+  const n = 1 + Math.floor(rnd(b.id, 11) * 2.6); // one to three
+  for (let k = 0; k < n; k++) {
+    const ang = rnd(b.id, 13 + k) * Math.PI * 2;
+    const d = Math.sqrt(b.area) * 0.5 + 2.6 + rnd(b.id, 17 + k) * 5;
+    const x = c[0] + Math.cos(ang) * d;
+    const z = c[1] + Math.sin(ang) * d;
+    // a trunk stands well inside the yard: its crown may hang over the wall, as they do
+    if (yardSpot(x, z, 1.4, null, 6.2, 3.6) && plant(x, z, rnd(b.id, 19 + k) < 0.72 ? 0 : 1, 4)) yardTrees++;
+  }
+}
+// The blocks of flats and the public buildings stand among trees too (the Soviet quarters were
+// planted densely): a few round each, PLACED by rule like the rest.
+let blockTrees = 0;
+for (const b of buildings) {
+  if (b.kind !== KIND.block && b.kind !== KIND.civic) continue;
+  const c = centroid(b.outer);
+  const reach = Math.sqrt(b.area) * 0.62;
+  const n = Math.min(7, 2 + Math.floor(b.area / 260));
+  for (let k = 0; k < n; k++) {
+    const ang = rnd(b.id, 31 + k) * Math.PI * 2;
+    const d = reach + 4 + rnd(b.id, 41 + k) * 9;
+    const x = c[0] + Math.cos(ang) * d;
+    const z = c[1] + Math.sin(ang) * d;
+    if (yardSpot(x, z, 2.6, null, 6.2, 2.4) && plant(x, z, 1 + Math.floor(rnd(b.id, 51 + k) * 2), 6)) blockTrees++;
+  }
+}
+
 // --- crossings, signals, sights --------------------------------------------------------------
 const crossings = []; // [x, z, heading of the road (decidegrees), road width (dm)]
 for (const e of elements) {
@@ -638,7 +781,7 @@ const out = {
   v: 1,
   origin: [ORIGIN.lat, ORIGIN.lon],
   bounds: [dm(BOUNDS.minX), dm(BOUNDS.minZ), dm(BOUNDS.maxX), dm(BOUNDS.maxZ)],
-  attribution: `© OpenStreetMap contributors, ODbL. Map data of ${String(osm.osm3s?.timestamp_osm_base || '').slice(0, 10)}.`,
+  attribution: `© OpenStreetMap contributors, ODbL. Map data of ${osmDate}.`,
   names,
   spawn: { x: dm(spawn.x), z: dm(spawn.z), heading: +spawn.heading.toFixed(4), street: spawn.street ?? -1 },
   // [kind, height dm, seed, hasParts, holes, ring...]
@@ -670,7 +813,8 @@ console.log(`  by kind      ${Object.entries(KIND).map(([k, v]) => `${k} ${build
 console.log(`parts          ${out.parts.length} kept of ${parts.length}; domes ${domes.length} (${domes.filter((d) => d.ribbed).length} ribbed); minarets ${keptParts.filter((p) => p.shape === SHAPE.minaret).length}; portals ${keptParts.filter((p) => p.portal).length}`);
 console.log(`roads          ${roads.length}: main ${roadKm((r) => r.kind <= 2)} km, streets ${roadKm((r) => r.kind === 3 || r.kind === 4)} km, on foot ${roadKm((r) => r.kind >= 5)} km; ${names.length} names`);
 console.log(`areas          ${areas.length}; walls ${out.walls.length}; streams ${out.streams.length}`);
-console.log(`trees          ${trees.length} (${mappedTrees} mapped, the rest placed by rule); lamps ${lamps.length}; crossings ${crossings.length}`);
+console.log(`trees          ${trees.length} (${mappedTrees} mapped, the rest placed by rule, ${yardTrees} of them in the yards, ${blockTrees} round the blocks); lamps ${lamps.length}; crossings ${crossings.length}`);
+console.log(`yard walls     ${yardWalls} runs, ${yardWallKm.toFixed(1)} km (placed by rule)`);
 console.log(`sights         ${sights.length}: ${sights.filter((s) => s.rank === 0).map((s) => s.name).join(' | ')}`);
 console.log(`spawn          ${spawn.x.toFixed(1)}, ${spawn.z.toFixed(1)} heading ${((spawn.heading * 180) / Math.PI).toFixed(0)} deg on ${names[spawn.street] ?? '?'}`);
 console.log(`written        ${OUT.replace(root, '.')}  ${(text.length / 1024).toFixed(0)} kB`);

@@ -61,3 +61,50 @@ checks every loop.
 - Environment light: "Empty Warehouse 01" HDRI, Poly Haven, CC0.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, SIL Open Font License 1.1.
 - three.js r187, MIT.
+
+## The street ride: Samarkand
+
+**Licence warning.** The three monument scans below are **CC BY-NC 4.0: non-commercial only.**
+While they are in `public/city/`, this site may not be used commercially (no ads, no sale, no
+paid product). To use the site commercially, remove `registan.glb`, `bibixonim.glb` and
+`gur-amir.glb` and their entries in `src/ride/scans/` (the drawn monuments of
+`src/ride/landmarks.js` take their place), or get permission from Global Digital Heritage.
+
+### The map
+
+- Streets, building outlines, heights where mapped, parks, water, names:
+  **© OpenStreetMap contributors**, Open Database Licence (ODbL) 1.0,
+  https://www.openstreetmap.org/copyright. Fetched through the Overpass API
+  (`tools/city/fetch-city.sh`), turned into `public/city/samarkand.json` by
+  `tools/city/build-city.mjs`. That file is a database derived from OpenStreetMap and stays
+  under the ODbL.
+- Real, from the map: every street and its name, every building outline (91,878), the heights
+  the mappers gave, parks, water, the mapped walls and crossings.
+- **Not** from the map, placed by rule in `build-city.mjs`: the trees (145,409; the map has 211),
+  the street lamps, the courtyard walls and gates of the mahallas (1,091 km), the heights of
+  buildings without a mapped height. The facades, windows, doors and roofs of ordinary buildings
+  are drawn (`src/ride/textures.js`), not photographed. The ground is flat.
+
+### Monuments: real photogrammetry scans
+
+All three by **Global Digital Heritage** (https://sketchfab.com/GlobalDigitalHeritage),
+**CC BY-NC 4.0** (https://creativecommons.org/licenses/by-nc/4.0/).
+
+| In the ride | Model | Source |
+|---|---|---|
+| Registan (three madrasas and the square) | "Registan Complex, Samarkand, Uzbekistan - Drone" | https://sketchfab.com/3d-models/registan-complex-samarkand-uzbekistan-drone-6a828d5314994cc28e8e14e4b0ede08e |
+| Bibi-Khanym mosque | "Drone Model, Bibi-Khanym Mosque, Samarkand" | https://sketchfab.com/3d-models/drone-model-bibi-khanym-mosque-samarkand-f6d85b55b7304117ac747ef241ff7c35 |
+| Gur-e-Amir mausoleum | "Gūr-i Amīr, Samarkand, Uzbekistan" | https://sketchfab.com/3d-models/gur-i-amir-samarkand-uzbekistan-fd795227e0bc4f61bc1e4e453d29a74b |
+
+Changes made: geometry simplified and textures recompressed for the web
+(`@gltf-transform/cli optimize`: meshopt, WebP), scaled, turned and levelled to fit the map,
+cropped to the block each one stands in, shown without added light.
+
+### Sky, surfaces, leaves (Poly Haven, CC0)
+
+- Sky and daylight: "Kloofendal 48d Partly Cloudy (Pure Sky)" HDRI.
+- Ground surfaces: "Asphalt 04", "Asphalt 02", "Concrete Pavers 02", "Rectangular Paving",
+  "Gravelly Sand", "Leafy Grass". Walls: "Beige Wall 002". Roofs: "Asbestos Sheet".
+- Tree leaves: the leaf photographs of "Tree Small 02".
+
+All from https://polyhaven.com, CC0; resized and recompressed to WebP.

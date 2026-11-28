@@ -1,15 +1,17 @@
 // The map in the corner: the real street plan, turning with the car (ahead is up).
-// The whole city is drawn once on a hidden canvas; every frame shows the piece around the car.
+// Drawn afresh every time from the streets around the car: the whole city is far too large to
+// keep as one picture.
 import { AREA, ROAD } from './cityData.js';
 
-const SCALE = 0.5; // pixels per metre on the hidden canvas
-const ROADS = [
-  // kind: [colour, width in px]
-  [ROAD.service, '#4d5259', 1],
-  [ROAD.residential, '#7c828b', 1.6],
-  [ROAD.tertiary, '#c9cdd3', 2.4],
-  [ROAD.secondary, '#f1f2f4', 3],
-  [ROAD.primary, '#f4c552', 3.6],
+const CELL = 250; // metres: the streets are sorted into squares of this size once
+const VIEW = 300; // metres across the circle
+const STYLE = [
+  // by road kind: colour, and the least width in pixels (a real width is used when it is wider)
+  { colour: '#f4c552', min: 2.6 }, // primary
+  { colour: '#f1f2f4', min: 2.2 }, // secondary
+  { colour: '#c9cdd3', min: 1.8 }, // tertiary
+  { colour: '#7c828b', min: 1.2 }, // residential
+  { colour: '#4d5259', min: 0.8 }, // service
 ];
 
 export class Minimap {
@@ -21,50 +23,43 @@ export class Minimap {
   constructor(canvas, data, regions = []) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.bounds = data.bounds;
     this.sights = data.sights;
+    this.regions = regions;
+    this.roads = data.roads.filter((r) => r.kind <= ROAD.service);
+    this.areas = data.areas.filter((a) => a.ring.length >= 6);
     const b = data.bounds;
-    const map = document.createElement('canvas');
-    map.width = Math.ceil((b.maxX - b.minX) * SCALE);
-    map.height = Math.ceil((b.maxZ - b.minZ) * SCALE);
-    const c = map.getContext('2d');
-    const X = (x) => (x - b.minX) * SCALE;
-    const Z = (z) => (z - b.minZ) * SCALE;
-    const path = (ring, close) => {
-      c.beginPath();
-      for (let i = 0; i < ring.length; i += 2) c[i ? 'lineTo' : 'moveTo'](X(ring[i]), Z(ring[i + 1]));
-      if (close) c.closePath();
-    };
-    c.fillStyle = '#17191d';
-    c.fillRect(0, 0, map.width, map.height);
-    for (const a of data.areas) {
-      c.fillStyle = a.kind === AREA.water ? '#1f4252' : a.kind === AREA.plaza || a.kind === AREA.parking ? '#33312d' : '#22361f';
-      path(a.ring, true);
-      c.fill();
-    }
-    c.fillStyle = '#2b2e34';
-    for (const bd of data.buildings) {
-      path(bd.outer, true);
-      c.fill();
-    }
-    c.fillStyle = '#6a5a34';
-    for (const r of regions) {
-      path(r.ring, true);
-      c.fill();
-    }
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    for (const [kind, colour, width] of ROADS) {
-      c.strokeStyle = colour;
-      c.lineWidth = width;
-      for (const r of data.roads) {
-        if (r.kind !== kind) continue;
-        path(r.pts, false);
-        c.stroke();
+    this.minX = b.minX;
+    this.minZ = b.minZ;
+    this.cols = Math.ceil((b.maxX - b.minX) / CELL) + 1;
+    this.roadCells = new Map();
+    this.areaCells = new Map();
+    const put = (map, x0, z0, x1, z1, id) => {
+      for (let ix = Math.floor((x0 - b.minX) / CELL); ix <= Math.floor((x1 - b.minX) / CELL); ix++) {
+        for (let iz = Math.floor((z0 - b.minZ) / CELL); iz <= Math.floor((z1 - b.minZ) / CELL); iz++) {
+          const k = ix + iz * this.cols;
+          let list = map.get(k);
+          if (!list) map.set(k, (list = []));
+          list.push(id);
+        }
       }
-    }
-    this.map = map;
+    };
+    const box = (pts) => {
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let z0 = Infinity;
+      let z1 = -Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        x0 = Math.min(x0, pts[i]);
+        x1 = Math.max(x1, pts[i]);
+        z0 = Math.min(z0, pts[i + 1]);
+        z1 = Math.max(z1, pts[i + 1]);
+      }
+      return [x0, z0, x1, z1];
+    };
+    this.roads.forEach((r, i) => put(this.roadCells, ...box(r.pts), i));
+    this.areas.forEach((a, i) => put(this.areaCells, ...box(a.ring), i));
     this._size = 0;
+    this._seen = new Set();
   }
 
   /** Match the canvas to its box on the page (sharp on dense screens). */
@@ -79,6 +74,18 @@ export class Minimap {
     return px;
   }
 
+  _near(map, x, z, reach) {
+    const seen = this._seen;
+    seen.clear();
+    for (let ix = Math.floor((x - reach - this.minX) / CELL); ix <= Math.floor((x + reach - this.minX) / CELL); ix++) {
+      for (let iz = Math.floor((z - reach - this.minZ) / CELL); iz <= Math.floor((z + reach - this.minZ) / CELL); iz++) {
+        const list = map.get(ix + iz * this.cols);
+        if (list) for (const id of list) seen.add(id);
+      }
+    }
+    return seen;
+  }
+
   /**
    * @param {number} x car position, metres
    * @param {number} z
@@ -88,7 +95,8 @@ export class Minimap {
     const size = this._fit();
     if (!size) return;
     const c = this.ctx;
-    const zoom = size / 150; // the circle shows about 300 metres across
+    const k = size / VIEW; // pixels per metre
+    const u = size / 160;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, size, size);
     c.save();
@@ -100,24 +108,49 @@ export class Minimap {
     // the car sits a little below the middle, so more of the road ahead shows
     c.translate(size / 2, size * 0.62);
     c.rotate(heading + Math.PI);
-    c.scale(zoom, zoom);
-    const mx = (x - this.bounds.minX) * SCALE;
-    const mz = (z - this.bounds.minZ) * SCALE;
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(this.map, -mx, -mz);
-    // sights near by
+    c.scale(k, k);
+    c.translate(-x, -z);
+    const reach = VIEW * 0.75;
+    const path = (pts, close) => {
+      c.beginPath();
+      for (let i = 0; i < pts.length; i += 2) c[i ? 'lineTo' : 'moveTo'](pts[i], pts[i + 1]);
+      if (close) c.closePath();
+    };
+    for (const i of this._near(this.areaCells, x, z, reach)) {
+      const a = this.areas[i];
+      c.fillStyle = a.kind === AREA.water ? '#1f4252' : a.kind === AREA.plaza || a.kind === AREA.parking ? '#33312d' : '#22361f';
+      path(a.ring, true);
+      c.fill();
+    }
+    c.fillStyle = '#6a5a34';
+    for (const r of this.regions) {
+      if (r.bounds.maxX < x - reach || r.bounds.minX > x + reach || r.bounds.maxZ < z - reach || r.bounds.minZ > z + reach) continue;
+      path(r.ring, true);
+      c.fill();
+    }
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const near = [...this._near(this.roadCells, x, z, reach)];
+    for (let kind = STYLE.length - 1; kind >= 0; kind--) {
+      const style = STYLE[kind];
+      c.strokeStyle = style.colour;
+      for (const i of near) {
+        const r = this.roads[i];
+        if (r.kind !== kind) continue;
+        c.lineWidth = Math.max(r.width * 0.8, style.min / k);
+        path(r.pts, false);
+        c.stroke();
+      }
+    }
     c.fillStyle = '#35d0e0';
     for (const s of this.sights) {
-      const sx = (s.x - this.bounds.minX) * SCALE - mx;
-      const sz = (s.z - this.bounds.minZ) * SCALE - mz;
-      if (Math.abs(sx) > 120 || Math.abs(sz) > 120) continue;
+      if (Math.abs(s.x - x) > reach || Math.abs(s.z - z) > reach) continue;
       c.beginPath();
-      c.arc(sx, sz, s.rank === 0 ? 3.2 : 2.2, 0, Math.PI * 2);
+      c.arc(s.x, s.z, (s.rank === 0 ? 3.4 : 2.4) / k * u, 0, Math.PI * 2);
       c.fill();
     }
     c.restore();
     // the car: an arrow pointing up
-    const u = size / 160;
     c.translate(size / 2, size * 0.62);
     c.beginPath();
     c.moveTo(0, -9 * u);

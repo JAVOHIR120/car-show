@@ -105,123 +105,225 @@ function bricks(ctx, w, h, rows, perRow, colors = TAN, mortar = '#a58c69') {
   }
 }
 
-export function makeTextures(anisotropy = 8) {
+/**
+ * @param {number} anisotropy
+ * @param {CanvasImageSource|null} plaster a photograph of plaster, the ground of every facade
+ * @param {number} size the facade sheets, pixels across (four bays)
+ */
+export function makeTextures(anisotropy = 8, plaster = null, size = 1024) {
   _seed = 20261128;
   const opt = { anisotropy };
   const T = {};
 
-  // --- ground -------------------------------------------------------------------------------
-  {
-    // asphalt, 6 m per tile
-    const [c, x] = canvas(512, 512);
-    x.fillStyle = '#3b3c3f';
-    x.fillRect(0, 0, 512, 512);
-    blotches(x, 512, 512, 14, ['#2c2d30', '#48494c'], [40, 120], 0.16);
-    grain(x, 512, 512, 9000, ['#5a5b5e', '#232426', '#6d6c68', '#2e2f31'], [1, 2.4], [0.1, 0.4]);
-    T.asphalt = texture(c, opt);
-  }
-  {
-    // bare ground between the houses, 12 m per tile
-    const [c, x] = canvas(512, 512);
-    x.fillStyle = '#8f8778';
-    x.fillRect(0, 0, 512, 512);
-    blotches(x, 512, 512, 22, ['#7c7466', '#a39a89', '#958a76'], [50, 150], 0.2);
-    grain(x, 512, 512, 7000, ['#6f685c', '#b0a796', '#7f7869'], [1, 3], [0.08, 0.3]);
-    T.ground = texture(c, opt);
-  }
-  {
-    // pavement slabs, 2 m per tile (half-metre slabs)
-    const [c, x] = canvas(256, 256);
-    x.fillStyle = '#8f897c';
-    x.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 4; i++) {
-      for (let j = 0; j < 4; j++) {
-        x.fillStyle = pick(['#b8b1a2', '#b1aa9a', '#beb7a8', '#aaa393', '#b5ad9c']);
-        x.fillRect(i * 64 + 1.5, j * 64 + 1.5, 61, 61);
-      }
-    }
-    grain(x, 256, 256, 1800, ['#8c8576', '#d0c9ba'], [1, 2], [0.06, 0.22]);
-    T.paving = texture(c, opt);
-  }
-  {
-    // square stone: large warm slabs, 4 m per tile
-    const [c, x] = canvas(256, 256);
-    x.fillStyle = '#9c927f';
-    x.fillRect(0, 0, 256, 256);
-    for (let j = 0; j < 4; j++) {
-      const shift = j % 2 ? 42 : 0;
-      for (let i = -1; i < 4; i++) {
-        x.fillStyle = pick(['#cdc2ad', '#c6baa4', '#d3c8b4', '#c0b49d']);
-        x.fillRect(i * 85.33 + shift + 1.5, j * 64 + 1.5, 82.3, 61);
-      }
-    }
-    grain(x, 256, 256, 1500, ['#a3987f', '#e0d6c3'], [1, 2], [0.06, 0.2]);
-    T.plaza = texture(c, opt);
-  }
-  {
-    // grass, 5 m per tile
-    const [c, x] = canvas(256, 256);
-    x.fillStyle = '#5b7a36';
-    x.fillRect(0, 0, 256, 256);
-    blotches(x, 256, 256, 16, ['#4a6a2a', '#6d8c3f', '#7d8f44'], [20, 70], 0.3);
-    grain(x, 256, 256, 5000, ['#3f5c23', '#7fa04a', '#8c9a4c', '#4f7030'], [1, 2.4], [0.15, 0.5]);
-    T.grass = texture(c, opt);
-  }
-
-  // --- ordinary buildings: one bay by one storey ---------------------------------------------
+  // --- ordinary buildings: a sheet of four bays by four storeys ---------------------------------
+  // The bottom row is the ground floor (a plinth, a door in one bay); the three rows above it
+  // are upper storeys, no two windows quite alike. A second picture marks the glass (green:
+  // roughness, blue: metalness), so the windows mirror the sky instead of being painted dark.
   const facade = (kind) => {
-    const [c, x] = canvas(256, 256);
-    const [rc, rx] = canvas(256, 256); // roughness (green channel)
-    x.fillStyle = kind === 'house' ? '#eeeae2' : '#e9e5dd';
-    x.fillRect(0, 0, 256, 256);
-    blotches(x, 256, 256, 8, ['#d8d2c6', '#f7f4ee'], [30, 90], 0.25);
-    grain(x, 256, 256, 2200, ['#cfc8ba', '#ffffff', '#bdb5a6'], [1, 2], [0.05, 0.2]);
-    rx.fillStyle = 'rgb(236,236,236)';
-    rx.fillRect(0, 0, 256, 256);
-    if (kind === 'house') {
-      // rain streaks under the eaves, a darker plinth
-      for (let i = 0; i < 14; i++) {
-        const sx = rand() * 256;
-        const g = x.createLinearGradient(0, 0, 0, 90 + rand() * 80);
-        g.addColorStop(0, 'rgba(90,80,66,0.16)');
-        g.addColorStop(1, 'rgba(90,80,66,0)');
-        x.fillStyle = g;
-        x.fillRect(sx, 0, 3 + rand() * 7, 200);
-      }
-      x.fillStyle = 'rgba(96,88,76,0.5)';
-      x.fillRect(0, 222, 256, 34);
-    } else {
-      // panel joints
-      x.fillStyle = 'rgba(70,66,60,0.42)';
-      x.fillRect(0, 0, 256, 3);
-      x.fillRect(0, 0, 3, 256);
-      x.fillStyle = 'rgba(255,255,255,0.3)';
-      x.fillRect(0, 3, 256, 2);
+    const house = kind === 'house';
+    const c = size / 4; // one bay by one storey, in pixels
+    const k = c / 256; // the drawing below is laid out for a bay of 256 pixels
+    const [cv, x] = canvas(size, size);
+    const [rc, rx] = canvas(size, size);
+    x.fillStyle = house ? '#eeeae2' : '#e9e5dd';
+    x.fillRect(0, 0, size, size);
+    if (plaster) {
+      // a photograph of real plaster, lifted towards white so each building can take its own colour
+      x.drawImage(plaster, 0, 0, size, size);
+      x.fillStyle = 'rgba(255,255,255,0.64)';
+      x.fillRect(0, 0, size, size);
     }
-    // the window
-    const [wx, wy, ww, wh] = kind === 'house' ? [88, 70, 80, 104] : [52, 62, 152, 116];
-    x.fillStyle = 'rgba(60,54,46,0.3)'; // shadow of the reveal
-    x.fillRect(wx - 5, wy - 4, ww + 10, wh + 10);
-    x.fillStyle = kind === 'house' ? '#d9e3e6' : '#f1efe9'; // frame
-    x.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
-    const g = x.createLinearGradient(0, wy, 0, wy + wh);
-    g.addColorStop(0, '#3b4a57');
-    g.addColorStop(0.55, '#26313b');
-    g.addColorStop(1, '#1b232b');
-    x.fillStyle = g;
-    x.fillRect(wx, wy, ww, wh);
-    rx.fillStyle = 'rgb(28,28,28)';
-    rx.fillRect(wx, wy, ww, wh);
-    x.fillStyle = kind === 'house' ? '#d9e3e6' : '#f1efe9';
-    const bars = kind === 'house' ? [0.5] : [0.34, 0.67];
-    for (const b of bars) x.fillRect(wx + ww * b - 2, wy, 4, wh);
-    x.fillRect(wx, wy + wh * (kind === 'house' ? 0.34 : 0.3) - 2, ww, 4);
-    x.fillStyle = 'rgba(40,36,30,0.45)'; // sill
-    x.fillRect(wx - 7, wy + wh + 3, ww + 14, 5);
-    return { map: texture(c, opt), rough: texture(rc, { srgb: false, anisotropy }) };
+    blotches(x, size, size, 30, ['#d8d2c6', '#f7f4ee'], [30 * k, 110 * k], 0.16);
+    grain(x, size, size, Math.round(6400 * k * k * 4), ['#cfc8ba', '#ffffff', '#bdb5a6'], [1, 2], [0.04, 0.14]);
+    rx.fillStyle = 'rgb(0,236,0)';
+    rx.fillRect(0, 0, size, size);
+    // paint a rectangle given in bay pixels; `mark` is its roughness and metalness, when it has its own
+    let ox = 0;
+    let oy = 0;
+    const paint = (px, py, pw, ph, colour, mark) => {
+      if (colour) {
+        x.fillStyle = colour;
+        x.fillRect(ox + px * k, oy + py * k, pw * k, ph * k);
+      }
+      if (mark) {
+        rx.fillStyle = mark;
+        rx.fillRect(ox + px * k, oy + py * k, pw * k, ph * k);
+      }
+    };
+    const fade = (px, py, pw, ph, from, to) => {
+      const g = x.createLinearGradient(0, oy + py * k, 0, oy + (py + ph) * k);
+      g.addColorStop(0, from);
+      g.addColorStop(1, to);
+      paint(px, py, pw, ph, g);
+    };
+    const GLASS = 'rgb(0,22,232)';
+    const PAINTED = 'rgb(0,150,0)';
+    const pane = (px, py, pw, ph) => {
+      fade(px, py, pw, ph, '#6c7f8e', '#8497a4');
+      paint(px, py, pw, ph, null, GLASS);
+    };
+
+    const windowAt = (tall) => {
+      const [wx, wy, ww, wh] = house ? [86, 64, 84, 112] : [50, 58, 156, tall ? 148 : 120];
+      const frame = house ? pick(['#e9eef0', '#e9eef0', '#7fa3c4', '#6b4f3a', '#dfe6e9']) : pick(['#f1efe9', '#f1efe9', '#e4e2dc', '#8a6f55']);
+      paint(wx - 6, wy - 6, ww + 12, wh + 12, 'rgba(52,46,38,0.34)'); // the reveal
+      paint(wx - 3, wy - 3, ww + 6, wh + 6, frame, PAINTED);
+      pane(wx, wy, ww, wh);
+      // what stands behind the glass
+      const v = rand();
+      if (v < 0.3) {
+        const left = rand() < 0.5 ? 0 : 0.45;
+        paint(wx + ww * left, wy, ww * 0.55, wh, 'rgba(236,232,222,0.78)', 'rgb(0,60,110)'); // a net curtain
+      } else if (v < 0.42) {
+        paint(wx, wy, ww, wh, pick(['rgba(214,198,170,0.85)', 'rgba(190,150,140,0.8)', 'rgba(230,226,214,0.85)']), 'rgb(0,70,90)'); // drawn curtains
+      } else if (v < 0.5) {
+        paint(wx + ww * 0.52, wy + wh * 0.32, ww * 0.48, wh * 0.68, '#1d2227', 'rgb(0,200,0)'); // a casement stands open
+      }
+      fade(wx, wy, ww, wh * 0.16, 'rgba(20,24,28,0.5)', 'rgba(20,24,28,0)'); // the lintel's shadow
+      for (const b of house ? [0.5] : [0.34, 0.67]) paint(wx + ww * b - 2, wy, 4, wh, frame, PAINTED);
+      paint(wx, wy + wh * (house ? 0.34 : 0.3) - 2, ww, 4, frame, PAINTED);
+      if (!tall) {
+        paint(wx - 8, wy + wh + 3, ww + 16, 3, 'rgba(255,255,255,0.5)'); // sill
+        paint(wx - 8, wy + wh + 6, ww + 16, 5, 'rgba(40,36,30,0.42)');
+        for (let i = 0; i < 3; i++) fade(wx + rand() * ww, wy + wh + 11, 3 + rand() * 6, 30 + rand() * 40, 'rgba(90,80,66,0.16)', 'rgba(90,80,66,0)');
+      }
+      if (!house && !tall && rand() < 0.3) {
+        // an air conditioner under the window
+        paint(wx + ww - 44, wy + wh + 14, 46, 30, 'rgba(40,36,30,0.3)');
+        paint(wx + ww - 46, wy + wh + 12, 46, 30, '#e6e7e4', 'rgb(0,120,0)');
+        paint(wx + ww - 41, wy + wh + 17, 22, 20, '#b9bcba');
+      }
+    };
+    const balcony = () => {
+      windowAt(true);
+      const col = pick(['#cfd3d6', '#b9c6cf', '#d6cdb8', '#a9b7a0', '#c9b9a6']);
+      if (rand() < 0.45) {
+        // glazed in, as most of them are
+        paint(22, 60, 212, 94, '#e9ebe8', PAINTED);
+        for (let i = 0; i < 4; i++) pane(26 + i * 52, 64, 48, 86);
+        fade(26, 64, 204, 14, 'rgba(20,24,28,0.45)', 'rgba(20,24,28,0)');
+      }
+      paint(20, 152, 216, 62, col, 'rgb(0,170,0)'); // the parapet
+      for (let i = 0; i < 9; i++) paint(20 + i * 24, 152, 2, 62, 'rgba(0,0,0,0.14)');
+      paint(18, 148, 220, 5, '#f2f2ee', PAINTED); // rail
+      paint(16, 214, 224, 7, '#bdbab2'); // slab
+      fade(16, 221, 224, 22, 'rgba(30,28,24,0.42)', 'rgba(30,28,24,0)');
+    };
+    const doorAt = () => {
+      const dw = house ? 76 : 124;
+      const dh = house ? 180 : 190;
+      const dx = (256 - dw) / 2;
+      const dy = 256 - dh - 7;
+      const leaf = house ? pick(['#3f6fa3', '#6a4a33', '#2f7d86', '#7d2f2a', '#d9d4c8', '#3f6fa3']) : pick(['#5b6168', '#6e4b36', '#4a5560']);
+      paint(dx - 8, dy - 8, dw + 16, dh + 8, 'rgba(52,46,38,0.36)');
+      paint(dx - 4, dy - 4, dw + 8, dh + 4, house ? '#e9e4d8' : '#d9d6cf', PAINTED);
+      paint(dx, dy, dw, dh, leaf, 'rgb(0,128,0)');
+      const leaves = house ? 1 : 2;
+      for (let i = 0; i < leaves; i++) {
+        const lx = dx + (dw / leaves) * i;
+        const lw = dw / leaves;
+        paint(lx + lw * 0.14, dy + dh * 0.56, lw * 0.72, dh * 0.34, 'rgba(0,0,0,0.16)');
+        if (house) paint(lx + lw * 0.14, dy + dh * 0.1, lw * 0.72, dh * 0.36, 'rgba(0,0,0,0.16)');
+        else pane(lx + lw * 0.16, dy + dh * 0.1, lw * 0.68, dh * 0.36);
+        paint(lx + lw - 2, dy, 2, dh, 'rgba(0,0,0,0.3)');
+      }
+      paint(dx + dw * (house ? 0.84 : 0.47), dy + dh * 0.52, 5, 12, '#cfc7b0', 'rgb(0,60,200)'); // handle
+      fade(dx, dy, dw, 22, 'rgba(20,20,20,0.5)', 'rgba(20,20,20,0)');
+      if (!house) {
+        paint(dx - 26, dy - 22, dw + 52, 10, '#c9c6be'); // canopy
+        fade(dx - 26, dy - 12, dw + 52, 26, 'rgba(30,28,24,0.45)', 'rgba(30,28,24,0)');
+      }
+      paint(dx - 12, 249, dw + 24, 7, '#b5b1a8'); // step
+    };
+
+    for (let row = 0; row < 4; row++) {
+      const door = Math.floor(rand() * 4);
+      const loggia = row > 0 && !house ? Math.floor(rand() * 4) : -1;
+      for (let bay = 0; bay < 4; bay++) {
+        ox = bay * c;
+        oy = (3 - row) * c; // row 0 is the bottom of the picture
+        if (!house) {
+          // panel joints
+          paint(0, 0, 256, 3, 'rgba(70,66,60,0.4)');
+          paint(0, 0, 3, 256, 'rgba(70,66,60,0.4)');
+          paint(3, 3, 253, 2, 'rgba(255,255,255,0.28)');
+        }
+        if (row === 0) paint(0, house ? 222 : 216, 256, house ? 34 : 40, house ? 'rgba(96,88,76,0.5)' : 'rgba(84,80,74,0.55)'); // plinth
+        if (row === 0 && bay === door) doorAt();
+        else if (bay === loggia) balcony();
+        else windowAt(false);
+      }
+    }
+    return { map: texture(cv, opt), rough: texture(rc, { srgb: false, anisotropy }) };
   };
   T.house = facade('house');
   T.block = facade('block');
+
+  // --- plaster for the courtyard walls: the photograph, lifted to take each yard's colour,
+  // with the dust that rain splashes up along the foot (3 m per tile, the foot at the bottom)
+  {
+    const [cv, x] = canvas(512, 512);
+    x.fillStyle = '#ece8df';
+    x.fillRect(0, 0, 512, 512);
+    if (plaster) {
+      x.drawImage(plaster, 0, 0, 512, 512);
+      x.fillStyle = 'rgba(255,255,255,0.66)';
+      x.fillRect(0, 0, 512, 512);
+    }
+    blotches(x, 512, 512, 14, ['#d2cabb', '#f6f3ec'], [40, 120], 0.16);
+    grain(x, 512, 512, 5000, ['#cfc8ba', '#ffffff', '#b9b1a2'], [1, 2.2], [0.04, 0.16]);
+    const g = x.createLinearGradient(0, 512, 0, 400);
+    g.addColorStop(0, 'rgba(120,104,82,0.5)');
+    g.addColorStop(1, 'rgba(120,104,82,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 400, 512, 112);
+    T.plaster = texture(cv, opt);
+  }
+
+  // --- a yard gate: two leaves of pressed steel, pale so each yard paints its own ----------------
+  {
+    const [cv, x] = canvas(256, 256);
+    x.fillStyle = '#d6d6d2';
+    x.fillRect(0, 0, 256, 256);
+    grain(x, 256, 256, 900, ['#bdbdb8', '#ecece8'], [1, 2], [0.05, 0.16]);
+    x.fillStyle = 'rgba(0,0,0,0.3)';
+    x.fillRect(0, 0, 256, 8); // the frame
+    x.fillRect(0, 0, 7, 256);
+    x.fillRect(249, 0, 7, 256);
+    x.fillRect(126, 8, 4, 248); // where the leaves meet
+    for (const lx of [7, 130]) {
+      // the open-work band on top
+      x.fillStyle = 'rgba(0,0,0,0.42)';
+      x.fillRect(lx + 6, 14, 107, 44);
+      x.fillStyle = '#d9d9d5';
+      for (let i = 0; i <= 8; i++) x.fillRect(lx + 6 + i * 13, 14, 3, 44);
+      x.fillRect(lx + 6, 34, 107, 3);
+      // two pressed panels with a lozenge, as the smiths of the mahalla make them
+      for (const py of [68, 160]) {
+        x.strokeStyle = 'rgba(0,0,0,0.34)';
+        x.lineWidth = 2;
+        x.strokeRect(lx + 8, py, 103, 82);
+        x.strokeStyle = 'rgba(255,255,255,0.45)';
+        x.strokeRect(lx + 10, py + 2, 103, 82);
+        x.beginPath();
+        x.moveTo(lx + 59, py + 10);
+        x.lineTo(lx + 100, py + 41);
+        x.lineTo(lx + 59, py + 72);
+        x.lineTo(lx + 18, py + 41);
+        x.closePath();
+        x.strokeStyle = 'rgba(0,0,0,0.3)';
+        x.stroke();
+        x.fillStyle = 'rgba(255,255,255,0.14)';
+        x.fill();
+      }
+    }
+    const g = x.createLinearGradient(0, 200, 0, 256); // dust and rust along the foot
+    g.addColorStop(0, 'rgba(96,72,48,0)');
+    g.addColorStop(1, 'rgba(96,72,48,0.4)');
+    x.fillStyle = g;
+    x.fillRect(0, 200, 256, 56);
+    T.gate = texture(cv, opt);
+  }
 
   // --- historic fabric ----------------------------------------------------------------------
   {

@@ -1725,3 +1725,14 @@ kbd {
     width: 64px;
   }
 }
+
+/* Phones on the street: the five tools need the whole top row, the name of the site makes room. */
+@media (max-width: 899px) {
+  .is-ride .brand {
+    display: none;
+  }
+
+  .is-ride .top {
+    justify-content: flex-end;
+  }
+}

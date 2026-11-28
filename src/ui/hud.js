@@ -417,7 +417,8 @@ export class Hud {
       ['Signal', config.hornCredit],
       ['Yorug‘lik', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
       ['Shahar xaritasi', '© OpenStreetMap contributors · ODbL'],
-      ['Registon', 'Dron-skan: Global Digital Heritage · CC BY-NC 4.0'],
+      ['Yodgorliklar', 'Registon, Bibixonim va Go‘ri Amir skanlari: Global Digital Heritage · CC BY-NC 4.0 (notijorat)'],
+      ['Sirtlar, barglar', 'Asfalt, plitka, yer, suvoq, tom va barg fotolari · Poly Haven · CC0'],
       ['Osmon', '“Kloofendal 48d Partly Cloudy (Pure Sky)” · Poly Haven · CC0'],
       ['Shrift', 'Barlow · Jeremy Tribby · SIL OFL 1.1'],
     ];

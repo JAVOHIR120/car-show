@@ -10,7 +10,7 @@ import { Vehicle } from './vehicle.js';
 import { Minimap } from './minimap.js';
 
 // Daylight is some ten times brighter than the hall: the lens is stopped down to match.
-const EXPOSURE = 0.5;
+const EXPOSURE = 0.6;
 
 // Camera places. Distances in metres on top of the car's own half length and height.
 const VIEWS = [
@@ -65,23 +65,38 @@ export class Ride {
   /** Fetch the map, build the city and bring the real monuments down. Once; later visits reuse it. */
   async load(onProgress) {
     if (this.city) return;
-    const scans = Promise.all(SCANS.map((s) => loadScan(this.stage.loader, s)));
-    scans.catch(() => {}); // reported below, where it is awaited
+    // The monument by the start comes down while the map is read and the city is built; the
+    // others follow behind the scenes and appear when they arrive (their blocks are kept free).
+    const bring = (scan) =>
+      loadScan(this.stage.loader, scan).then((loaded) => {
+        // after the flat layers of the ground, which do not write depth
+        loaded.root.traverse((o) => o.isMesh && (o.renderOrder = 9));
+        return loaded;
+      });
+    const first = bring(SCANS[0]);
+    first.catch(() => {}); // reported below, where it is awaited
     this.data = await loadCity(assetUrl('city/samarkand.json'));
-    onProgress?.(0.1);
+    onProgress?.(0.12);
     const regions = SCANS.map(regionOf);
     const city = await buildCity({
       renderer: this.stage.renderer,
       data: this.data,
       quality: this.stage.quality,
       regions,
-      onProgress: (f) => onProgress?.(0.1 + 0.6 * f),
+      start: this.data.spawn,
+      onProgress: (f) => onProgress?.(0.12 + 0.68 * f),
     });
-    this.scans = await scans;
-    for (const scan of this.scans) {
-      // after the flat layers of the ground, which do not write depth
-      scan.root.traverse((o) => o.isMesh && (o.renderOrder = 9));
-      city.group.add(scan.root);
+    const loaded = await first;
+    city.group.add(loaded.root);
+    this.scans = [loaded];
+    for (const scan of SCANS.slice(1)) {
+      bring(scan)
+        .then((later) => {
+          city.group.add(later.root);
+          this.scans.push(later);
+          this.stage.invalidate();
+        })
+        .catch((err) => console.warn('[ride] a monument did not load:', scan.id, err));
     }
     this.regions = regions;
     this.vehicle = new Vehicle(city.index);
@@ -138,6 +153,7 @@ export class Ride {
     window.addEventListener('pointerup', this._onUp);
     window.addEventListener('pointercancel', this._onUp);
     this._camera(0, true);
+    this._light(999);
     this._where(true);
     stage.invalidate();
   }
@@ -357,15 +373,15 @@ export class Ride {
     }
   }
 
-  /** The sun's shadow follows what the picture shows. */
-  _light() {
+  /** The sun's shadow follows what the picture shows; the city is built where the eye has come. */
+  _light(budget = 1) {
     const camera = this.stage.camera;
     camera.getWorldDirection(this._focus);
     this._focus.y = 0;
     if (this._focus.lengthSq() > 1e-6) this._focus.normalize();
     this._focus.multiplyScalar(this.city.reach * 0.7).add(camera.position);
     this._focus.y = 0;
-    this.city.update(this._focus, camera.position);
+    this.city.update(this._focus, camera.position, budget);
   }
 
   /** Which street this is, and which sight is near. */
@@ -407,6 +423,6 @@ export class Ride {
         camera.updateProjectionMatrix();
       }
     }
-    this._light();
+    this._light(999); // a view set by hand is built in full at once
   }
 }

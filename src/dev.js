@@ -754,7 +754,7 @@ export function installDevTools(app) {
     const built = Math.round(performance.now() - t0);
     stage.renderNow();
     const r = stage.renderer.info;
-    return { builtMs: built, ...app.ride.city.stats, calls: r.render.calls, drawnTriangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures };
+    return { builtMs: built, ...app.ride.city.stats, calls: r.render.calls, drawnTriangles: r.render.triangles, geometries: r.memory.geometries, textures: r.memory.textures, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null };
   }
 
   /** Camera by hand on the street: eye and look-at in metres, then a capture. */
@@ -771,8 +771,8 @@ export function installDevTools(app) {
    */
   async function scanLook(id = 'registan', lit = false) {
     const THREE = await import('three');
-    const { SCANS, loadScan } = await import('./ride/scans.js');
-    const scan = SCANS.find((x) => x.id === id);
+    const { ALL_SCANS, loadScan } = await import('./ride/scans.js');
+    const scan = ALL_SCANS.find((x) => x.id === id);
     if (app._scan) app._scan.root.removeFromParent();
     app._scan = await loadScan(stage.loader, { ...scan, scale: 1, turn: 0, x: 0, y: 0, z: 0, pivot: [0, 0], tiltX: 0, tiltZ: 0, lift: 0 }, { lit, crop: false });
     stage.scene.add(app._scan.root);
@@ -786,7 +786,7 @@ export function installDevTools(app) {
    * (cx, cz). Tries every turn and scale in a range and lets the pairs vote for the shift.
    * @returns the transform for SCANS, with how many points agreed and how closely
    */
-  async function fitScan(cx = 0, cz = -20, radius = 220, realTop = 33) {
+  async function fitScan(cx = 0, cz = -20, radius = 220, realTop = 33, turns = 25, { scales = [0.8, 1.25], heightTol = 7, scale1 = false } = {}) {
     const THREE = await import('three');
     const root = app._scan.root;
     root.updateMatrixWorld(true);
@@ -833,10 +833,11 @@ export function installDevTools(app) {
       if (Math.hypot(x - cx, z - cz) < radius) targets.push([x, z, part.h]);
     }
     for (const d of data.domes) if (Math.hypot(d.x - cx, d.z - cz) < radius && d.top > 18) targets.push([d.x, d.z, d.top]);
-    const s0 = realTop / (top - ground);
+    // scale1: the scan is in metres already (a laser scan)
+    const s0 = scale1 ? 1 : realTop / (top - ground);
     let best = { votes: 0 };
-    for (let scale = s0 * 0.8; scale <= s0 * 1.25; scale += s0 * 0.004) {
-      for (let deg = -25; deg <= 25; deg += 0.25) {
+    for (let scale = s0 * scales[0]; scale <= s0 * scales[1]; scale += s0 * 0.004) {
+      for (let deg = -turns; deg <= turns; deg += 0.25) {
         const a = (deg * Math.PI) / 180;
         const c = Math.cos(a) * scale;
         const sn = Math.sin(a) * scale;
@@ -846,7 +847,7 @@ export function installDevTools(app) {
           const px = pk[0] * c + pk[1] * sn;
           const pz = -pk[0] * sn + pk[1] * c;
           for (const t of targets) {
-            if (Math.abs(pk[2] * scale - t[2]) > 7) continue; // the heights must agree too
+            if (Math.abs(pk[2] * scale - t[2]) > heightTol) continue; // the heights must agree too
             const key = Math.round((t[0] - px) / 2.5) + ',' + Math.round((t[1] - pz) / 2.5);
             votes.set(key, (votes.get(key) || 0) + 1);
           }
@@ -867,7 +868,7 @@ export function installDevTools(app) {
       const px = pk[0] * c + pk[1] * sn;
       const pz = -pk[0] * sn + pk[1] * c;
       for (const t of targets) {
-        if (Math.abs(t[0] - px - kx * 2.5) < 3.5 && Math.abs(t[1] - pz - kz * 2.5) < 3.5 && Math.abs(pk[2] * best.scale - t[2]) <= 7) {
+        if (Math.abs(t[0] - px - kx * 2.5) < 3.5 && Math.abs(t[1] - pz - kz * 2.5) < 3.5 && Math.abs(pk[2] * best.scale - t[2]) <= heightTol) {
           tx += t[0] - px;
           tz += t[1] - pz;
           n++;
@@ -889,6 +890,175 @@ export function installDevTools(app) {
       agreeing: n,
       medianErrorM: +errors[errors.length >> 1].toFixed(2),
       worstErrorM: +errors[errors.length - 1].toFixed(2),
+      heightGuessScale: +s0.toFixed(3),
+    };
+  }
+
+  /**
+   * Fit the scan loaded by scanLook to the map by SHAPE: the scan's tall parts (walls, portals,
+   * domes) against the mapped outlines of the monument around (cx, cz). Tries every turn and a
+   * range of scales, slides each to its best place, and keeps the one where the two shapes
+   * cover each other best. (Matching towers alone can settle on a quarter turn of a building
+   * that is nearly the same from four sides: it did, for the Bibi-Khanym mosque.)
+   */
+  async function fitShape(cx, cz, radius = 170, realTop = 33, { scales = [0.6, 1.6], tallFrom = 0.25 } = {}) {
+    const THREE = await import('three');
+    const root = app._scan.root;
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const G = 512;
+    const sx = (box.max.x - box.min.x) / G;
+    const sz = (box.max.z - box.min.z) / G;
+    const height = new Float32Array(G * G).fill(-1e9);
+    const v = new THREE.Vector3();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        const ix = Math.min(G - 1, Math.floor((v.x - box.min.x) / sx));
+        const iz = Math.min(G - 1, Math.floor((v.z - box.min.z) / sz));
+        if (v.y > height[ix + iz * G]) height[ix + iz * G] = v.y;
+      }
+    });
+    const seen = Array.from(height).filter((h) => h > -1e8).sort((p, q) => p - q);
+    const ground = seen[Math.floor(seen.length * 0.3)];
+    const top = seen[Math.floor(seen.length * 0.9995)];
+    // the scan's tall cells (a quarter of the way up and more)
+    const tall = [];
+    for (let iz = 0; iz < G; iz++) {
+      for (let ix = 0; ix < G; ix++) {
+        if (height[ix + iz * G] > ground + (top - ground) * tallFrom) tall.push([box.min.x + (ix + 0.5) * sx, box.min.z + (iz + 0.5) * sz]);
+      }
+    }
+    // the map's monument: outlines drawn in parts, and historic outlines, on a 2 m grid
+    const data = app.ride.data;
+    const C = 2;
+    const M = Math.ceil((radius * 2) / C);
+    const mask = new Uint8Array(M * M);
+    const inRing = (x, z, r) => {
+      let inside = false;
+      const n = r.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const az = r[i * 2 + 1];
+        const bz = r[j * 2 + 1];
+        if (az > z !== bz > z && x < ((r[j * 2] - r[i * 2]) * (z - az)) / (bz - az) + r[i * 2]) inside = !inside;
+      }
+      return inside;
+    };
+    const shapes = [];
+    const near = (r) => Math.hypot(r[0] - cx, r[1] - cz) < radius * 0.9;
+    for (const b of data.buildings) if ((b.hasParts || b.kind === 3) && near(b.outer)) shapes.push(b);
+    for (const part of data.parts) if (near(part.outer)) shapes.push(part);
+    let maskCount = 0;
+    for (let iz = 0; iz < M; iz++) {
+      for (let ix = 0; ix < M; ix++) {
+        const x = cx - radius + (ix + 0.5) * C;
+        const z = cz - radius + (iz + 0.5) * C;
+        for (const sh of shapes) {
+          if (inRing(x, z, sh.outer) && !sh.holes.some((h) => inRing(x, z, h))) {
+            mask[ix + iz * M] = 1;
+            maskCount++;
+            break;
+          }
+        }
+      }
+    }
+    const stamp = new Int32Array(M * M);
+    let stampId = 0;
+    // how well a placement lays the tall cells on the mask: both must cover each other
+    const score = (pts, scale, ang, tx, tz) => {
+      const c = Math.cos(ang) * scale;
+      const sn = Math.sin(ang) * scale;
+      stampId++;
+      let hits = 0;
+      let covered = 0;
+      for (const q of pts) {
+        const x = q[0] * c + q[1] * sn + tx;
+        const z = -q[0] * sn + q[1] * c + tz;
+        const ix = Math.floor((x - cx + radius) / C);
+        const iz = Math.floor((z - cz + radius) / C);
+        if (ix < 0 || iz < 0 || ix >= M || iz >= M) continue;
+        const k = ix + iz * M;
+        if (!mask[k]) continue;
+        hits++;
+        if (stamp[k] !== stampId) {
+          stamp[k] = stampId;
+          covered++;
+        }
+      }
+      const precision = hits / pts.length;
+      // the scan's cells are finer than the mask's: a full cover stamps nearly every mask cell
+      const recall = Math.min(1, covered / maskCount);
+      return precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+    };
+    const coarse = tall.filter((_, i) => i % Math.max(1, Math.floor(tall.length / 900)) === 0);
+    const s0 = realTop / (top - ground);
+    let best = { f: -1 };
+    // a laser scan is in metres already: pass scales [0.97, 1.03] and only its place and turn are sought
+    for (let scale = s0 * scales[0]; scale <= s0 * scales[1]; scale *= 1.035) {
+      for (let deg = -180; deg < 180; deg += 3) {
+        const ang = (deg * Math.PI) / 180;
+        // start with the middles laid on each other, then slide
+        const c = Math.cos(ang) * scale;
+        const sn = Math.sin(ang) * scale;
+        let mx = 0;
+        let mz = 0;
+        for (const q of coarse) {
+          mx += q[0] * c + q[1] * sn;
+          mz += -q[0] * sn + q[1] * c;
+        }
+        mx /= coarse.length;
+        mz /= coarse.length;
+        for (let dz = -24; dz <= 24; dz += 6) {
+          for (let dx = -24; dx <= 24; dx += 6) {
+            const f = score(coarse, scale, ang, cx - mx + dx, cz - mz + dz);
+            if (f > best.f) best = { f, scale, ang, tx: cx - mx + dx, tz: cz - mz + dz };
+          }
+        }
+      }
+    }
+    // climb from the best with all the cells, in ever smaller steps
+    const fine = tall.filter((_, i) => i % Math.max(1, Math.floor(tall.length / 9000)) === 0);
+    best.f = score(fine, best.scale, best.ang, best.tx, best.tz);
+    for (const step of [1, 0.5, 0.25, 0.12, 0.06]) {
+      let moved = true;
+      for (let guard = 0; moved && guard < 60; guard++) {
+        moved = false;
+        const grow = scales[1] - scales[0] > 0.2 ? 0.012 * step : 0;
+        for (const [ds, da, dx, dz] of [[1 + grow, 0, 0, 0], [1 - grow, 0, 0, 0], [1, 0.012 * step, 0, 0], [1, -0.012 * step, 0, 0], [1, 0, 3 * step, 0], [1, 0, -3 * step, 0], [1, 0, 0, 3 * step], [1, 0, 0, -3 * step]]) {
+          const cand = { scale: best.scale * ds, ang: best.ang + da, tx: best.tx + dx, tz: best.tz + dz };
+          // turning and scaling about the monument's middle, not the scan's own origin
+          if (ds !== 1 || da !== 0) {
+            const c0 = Math.cos(best.ang) * best.scale;
+            const s0n = Math.sin(best.ang) * best.scale;
+            const c1 = Math.cos(cand.ang) * cand.scale;
+            const s1n = Math.sin(cand.ang) * cand.scale;
+            // the scan point that sits at (cx, cz) now stays there
+            const det = c0 * c0 + s0n * s0n;
+            const px = ((cx - best.tx) * c0 - (cz - best.tz) * s0n) / det;
+            const pz = ((cx - best.tx) * s0n + (cz - best.tz) * c0) / det;
+            cand.tx = cx - (px * c1 + pz * s1n);
+            cand.tz = cz - (-px * s1n + pz * c1);
+          }
+          const f = score(fine, cand.scale, cand.ang, cand.tx, cand.tz);
+          if (f > best.f + 1e-5) {
+            best = { f, ...cand };
+            moved = true;
+          }
+        }
+      }
+    }
+    return {
+      scale: +best.scale.toFixed(4),
+      turn: +Math.atan2(Math.sin(best.ang), Math.cos(best.ang)).toFixed(5),
+      x: +best.tx.toFixed(2),
+      y: +(-ground * best.scale).toFixed(2),
+      z: +best.tz.toFixed(2),
+      overlap: +best.f.toFixed(3),
+      tallCells: tall.length,
+      mapCells: maskCount,
+      shapes: shapes.length,
       heightGuessScale: +s0.toFixed(3),
     };
   }
@@ -932,13 +1102,17 @@ export function installDevTools(app) {
     const H = Math.ceil((maxZ - minZ) / cell);
     const count = new Uint16Array(W * H);
     const low = new Float32Array(W * H).fill(1e9);
+    const high = new Float32Array(W * H).fill(-1e9);
     for (let i = 0; i < pts.length; i += 3) {
       const ix = Math.floor((pts[i] - minX) / cell);
       const iz = Math.floor((pts[i + 2] - minZ) / cell);
       if (ix < 0 || iz < 0 || ix >= W || iz >= H) continue;
       count[ix + iz * W]++;
       if (pts[i + 1] < low[ix + iz * W]) low[ix + iz * W] = pts[i + 1];
+      if (pts[i + 1] > high[ix + iz * W]) high[ix + iz * W] = pts[i + 1];
     }
+    const lows = Array.from(low).filter((h) => h < 1e8).sort((p, q) => p - q);
+    const groundRef = lows[Math.floor(lows.length * 0.3)];
     const occ = new Uint8Array(W * H);
     for (let z = 1; z < H - 1; z++) {
       for (let x = 1; x < W - 1; x++) {
@@ -968,7 +1142,9 @@ export function installDevTools(app) {
             const px = minX + (x + 0.5) * cell;
             const pz = minZ + (z + 0.5) * cell;
             const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
-            if (Math.hypot(px - ax - dx * t, pz - az - dz * t) < half) blocked[x + z * W] = 1;
+            // a street cuts ground, never the monument itself (a mapped line can run a few metres
+            // through a wall: it cut a slice off the Bibi-Khanym's dome)
+            if (Math.hypot(px - ax - dx * t, pz - az - dz * t) < half && high[x + z * W] - groundRef < 6) blocked[x + z * W] = 1;
           }
         }
       }
@@ -1167,6 +1343,7 @@ export function installDevTools(app) {
   window.__show = {
     app,
     fitScan,
+    fitShape,
     scanRegion,
     scanPlace,
     scanLook,
