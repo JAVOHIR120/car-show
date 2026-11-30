@@ -131,6 +131,16 @@ export function portLife(ctx, { pools, cranes }) {
   const chain = own(chainTexture());
   // alpha to coverage: the wires stay smooth with multisampling instead of breaking up in steps
   const fenceMat = own(new MeshStandardMaterial({ map: chain, alphaTest: 0.35, alphaToCoverage: true, side: DoubleSide, color: '#aeb4ba', metalness: 0.6, roughness: 0.5 }));
+  // The wire's edge sharpened to one pixel wide at every distance (the alpha rescaled by how fast
+  // it changes across the screen): with alpha to coverage the far mesh stays a fine continuous
+  // weave instead of rows of dots.
+  fenceMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `diffuseColor.a = clamp( ( diffuseColor.a - alphaTest ) / max( fwidth( diffuseColor.a ), 1e-4 ) + 0.5, 0.0, 1.0 );`,
+    );
+  };
+  fenceMat.customProgramCacheKey = () => 'fence-sharp-alpha';
   const fences = [];
   const posts = [];
   const H = 3.6;

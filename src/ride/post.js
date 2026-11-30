@@ -11,6 +11,38 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+
+/**
+ * Highlights held under a ceiling before the glow. A lamp's specular spot on glossy paint (a car
+ * just ahead in the headlights, a blast on chrome) can be thousands of times brighter than the dusk
+ * round it. The tone curve shows it white either way, but the glow spread it as a milky veil over
+ * the whole screen. Above the ceiling (linear light, already white after the tone curve) a colour
+ * keeps its hue and is scaled down.
+ */
+const Ceiling = {
+  name: 'Ceiling',
+  uniforms: {
+    tDiffuse: { value: null },
+    ceiling: { value: 16 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float ceiling;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D( tDiffuse, vUv );
+      float m = max( c.r, max( c.g, c.b ) );
+      c.rgb *= min( 1.0, ceiling / max( m, 1e-4 ) );
+      gl_FragColor = c;
+    }`,
+};
 
 /** Colour grade in linear light, before the tone curve. */
 const Grade = {
@@ -67,6 +99,25 @@ const Grade = {
  *        a world's own finish (the race tracks at dusk glow more and are graded cooler than the
  *        city by day); `ao: false` leaves out the ambient occlusion (the costliest pass)
  */
+/**
+ * Hides (or shows again) what must stay out of the ambient occlusion: see-through effects (smoke,
+ * fire, sparks) write no depth, so the occlusion would be worked out from what lies behind them
+ * with their own quads in the normals: a pattern of dots over every puff. They are listed in
+ * scene.userData.noAo.
+ */
+class AoVeil extends Pass {
+  constructor(scene, visible) {
+    super();
+    this.scene = scene;
+    this.visibleAfter = visible;
+    this.needsSwap = false;
+  }
+
+  render() {
+    for (const o of this.scene.userData.noAo ?? []) o.visible = this.visibleAfter;
+  }
+}
+
 export function createPost(renderer, scene, camera, o = {}) {
   const size = renderer.getDrawingBufferSize(new Vector2());
   let w = size.x;
@@ -90,8 +141,9 @@ export function createPost(renderer, scene, camera, o = {}) {
     else if (u) u.value = v;
   }
   const output = new OutputPass();
+  const ceiling = new ShaderPass(Ceiling);
   const useAo = o.ao !== false;
-  for (const pass of useAo ? [scenePass, ao, glow, grade, output] : [scenePass, glow, grade, output]) composer.addPass(pass);
+  for (const pass of useAo ? [scenePass, new AoVeil(scene, false), ao, new AoVeil(scene, true), ceiling, glow, grade, output] : [scenePass, ceiling, glow, grade, output]) composer.addPass(pass);
   const now = new Vector2();
 
   return {
@@ -119,6 +171,7 @@ export function createPost(renderer, scene, camera, o = {}) {
       composer.dispose();
       ao.dispose();
       glow.dispose();
+      ceiling.dispose();
       output.dispose();
       target.dispose();
     },

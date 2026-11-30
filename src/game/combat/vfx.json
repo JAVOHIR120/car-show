@@ -1,0 +1,87 @@
+{
+  "explosion": {
+    "file": "explosion.webp",
+    "cols": 5,
+    "rows": 5
+  },
+  "explosion_b": {
+    "file": "explosion_b.webp",
+    "cols": 5,
+    "rows": 5
+  },
+  "fireball": {
+    "file": "fireball.webp",
+    "cols": 8,
+    "rows": 8
+  },
+  "flame": {
+    "file": "flame.webp",
+    "cols": 16,
+    "rows": 4
+  },
+  "smoke": {
+    "file": "smoke.webp",
+    "cols": 8,
+    "rows": 8
+  },
+  "disc": {
+    "file": "disc.webp",
+    "cols": 16,
+    "rows": 4
+  },
+  "blacksmoke": {
+    "file": "blacksmoke.webp",
+    "cols": 5,
+    "rows": 5
+  },
+  "puff": {
+    "file": "puff.webp",
+    "cols": 5,
+    "rows": 5
+  },
+  "arc": {
+    "file": "arc.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "arc_b": {
+    "file": "arc_b.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "streak": {
+    "file": "streak.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "burst": {
+    "file": "burst.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "flare": {
+    "file": "flare.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "glow": {
+    "file": "glow.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "ring": {
+    "file": "ring.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "spark": {
+    "file": "spark.webp",
+    "cols": 1,
+    "rows": 1
+  },
+  "muzzle": {
+    "file": "muzzle.webp",
+    "cols": 1,
+    "rows": 1
+  }
+}

@@ -178,3 +178,32 @@ CC0; resized and recompressed to WebP.
 Royalty-free, commercial use allowed, no attribution required (https://sonniss.com/gameaudiogdc).
 Changes made: the steadiest stretch of each take cut into a seamless loop and levelled
 (`tools/audio/port-ambience.mjs`).
+
+### The fight: weapons, effects, rivals
+
+Models (Sketchfab, CC BY 4.0): the rocket "Hasta Missile" by pocolov
+(https://sketchfab.com/3d-models/dcc71b2bf0eb4ce78d0815abe14b39ae), the mine "Rusted WW2 Landmine"
+by Skipperino (https://sketchfab.com/3d-models/266a00c1653449a78c1fbc8da2ed49df), the weapon pod
+"Power cell" by RiZoRuS77 (https://sketchfab.com/3d-models/afb810612dfb4271a9e46bd37ce379a7).
+Changes: one of the two rockets kept, simplified, textures recompressed, scaled.
+
+The rivals' bodies are the game's own cars (above), lightened by `tools/game/rival-lod.mjs`.
+
+Fire, smoke and explosions: "Free VFX image sequences and flipbooks", Unity Labs (2016), CC0
+(https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks). Sparks, arcs, glows and
+smoke puffs: Kenney "Particle Pack" and "Smoke Particles", CC0 (https://kenney.nl). Converted to
+WebP by `tools/game/vfx.mjs`.
+
+Weapon icons: game-icons.net, by Lorc, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/):
+"Rocket", "Lightning tear", "Sonic boom", "Mine explosion", "Wind slap", "Energy shield",
+"Auto repair", "Shield reflect" (https://game-icons.net). Recoloured in the game.
+
+Sounds (Sonniss #GameAudioGDC bundles 2016-2024, royalty-free, no attribution required): real car
+crashes (Pole Position Production, "Car Debris, Impacts & Crashes"), explosions (Gamemaster Audio,
+Bluezone Corporation), rocket launches and fly-bys (SoundMorph, RYK-Sounds, Rescopic Sound), plasma
+shots and hits (Rescopic Sound, SmartSoundFX, Gamemaster Audio, RYK-Sounds), electricity (Hear and
+Now Sound, Sound Spark LLC, Gamemaster Audio), a mine placed and its beep (SmartSoundFX, Airborne
+Sound), boost (David Dumais Audio), shield (SoundMorph), repair (Sound Spark LLC), reflect
+(2496SoundEffects), metal hits and debris (Alexander Kopeikin, Bluezone Corporation, Wakerone),
+glass (Airborne Sound), fire (Pole Position Production, "The Burning House Library"), pickups
+(fascinatedsound, Doex Studio). Cut and levelled by `tools/audio/weapons.mjs`.

@@ -623,6 +623,9 @@ export async function buildTrack({ renderer, def, quality, weak = false, onProgr
     startLights,
     data,
     nearest: (x, z, hint) => nearestSample(c, x, z, hint),
+    clearance,
+    half,
+    edge,
     update(focus, eye, budget, dt = 1 / 60) {
       const a = Math.round(focus.dot(lightRight) / texel) * texel;
       const b = Math.round(focus.dot(lightUp) / texel) * texel;

@@ -1,8 +1,8 @@
 // A race on a track: the same drive as the street ride (src/ride/ride.js: the car, the cameras,
 // the gearbox, drift, rewind, the sounds, the display), on a race track instead of the city, with
 // a start (five red lights, then out), laps timed to the thousandth, the best lap kept, and a
-// warning when the car goes the wrong way.
-import { Object3D, SpotLight } from 'three';
+// warning when the car goes the wrong way, and the fight: seven rivals, weapons, wrecks (combat/).
+import { HalfFloatType, Object3D, SpotLight, WebGLRenderTarget } from 'three';
 import { Ride } from '../ride/ride.js';
 import { Vehicle } from '../ride/vehicle.js';
 import { TyreMarks } from '../ride/tyreMarks.js';
@@ -12,8 +12,12 @@ import { Graphics } from './graphics.js';
 import { SettingsPanel } from '../ui/settings.js';
 import { TRACKS } from './tracks/index.js';
 import { Ambience } from '../audio/ambience.js';
+import { Combat } from './combat/combat.js';
 
 const LAPS = 3;
+const LAMP = 600; // candela of each headlight (see _headlights)
+// the player starts in the middle of the field: in a fight there is someone ahead to chase
+const PLAYER_SLOT = 4;
 
 /** 83.456 s → "1:23.456" */
 export function lapTime(s) {
@@ -43,17 +47,20 @@ export class Race extends Ride {
       def: this.def,
       quality: this.stage.quality,
       weak: this.stage.gpuWeak,
-      onProgress,
+      onProgress: (k) => onProgress?.(k * 0.8),
     });
     this.city = track;
     this.track = track;
     this.data = track.data;
     this.regions = [];
-    this.look = { exposure: this.def.exposure ?? 1, background: this.def.skyStrength ?? 1, environment: this.def.envStrength ?? 1 };
+    this.tone = { exposure: this.def.exposure ?? 1, background: this.def.skyStrength ?? 1, environment: this.def.envStrength ?? 1 };
     this.postLook = this.def.post;
     this.vehicle = new Vehicle(track.index);
     this.marks = new TyreMarks(track.group);
     this.routeLine = new RouteLine(track.group);
+    // the rivals, the weapons, the pods, the effects and their sounds
+    this.combat = new Combat(this);
+    await this.combat.load((k) => onProgress?.(0.8 + k * 0.2));
     onProgress?.(1);
   }
 
@@ -66,6 +73,39 @@ export class Race extends Ride {
     this._mapCredit = this.app.hud.root.querySelector('#map small');
     if (this._mapCredit) this._mapCredit.hidden = true;
     this.start();
+    this._warm();
+  }
+
+  /**
+   * Every material the race can show, compiled while the car waits on the grid. A shader compiled
+   * on first sight (a building round a bend, the first rocket or mine, a rival's near copy as it
+   * closes in) stalled a frame for 100-180 ms in the Windows build.
+   *
+   * three compiles every mesh in the scene, hidden or not, but picks each shader's variant by the
+   * render target bound at the time: with the finishing passes on, the scene is drawn into one
+   * (no tone mapping, linear output), so the warm-up binds a stand-in target of that kind. The
+   * weapon models, only in the scene once fired, join for the moment of the call (its traversal
+   * is synchronous) and leave at once.
+   */
+  async _warm() {
+    const { renderer, scene, camera } = this.stage;
+    const target = this.stage.post ? (this._warmTarget ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType })) : null;
+    const extra = this.combat?.warmObjects() ?? [];
+    const was = renderer.getRenderTarget();
+    let compiling = null;
+    try {
+      for (const o of extra) scene.add(o);
+      renderer.setRenderTarget(target);
+      compiling = renderer.compileAsync(scene, camera);
+    } finally {
+      renderer.setRenderTarget(was);
+      for (const o of extra) o.removeFromParent();
+    }
+    try {
+      await compiling;
+    } catch {
+      /* a lost context: the shaders compile on first sight as before */
+    }
   }
 
   /** Esc: the graphics panel. */
@@ -77,8 +117,11 @@ export class Race extends Ride {
   _govern() {}
 
   /**
-   * The car's headlights: two spot lamps in front, low beams (dipped a little, a broad soft
-   * edge), lit with the ignition. At dusk they are the light the driver sees the road by.
+   * The car's headlights: two spot lamps in front, low beams lit with the ignition. At dusk they
+   * are the light the driver sees the road by. The owner (2026-12-01): «car lights tushganda
+   * reflection bilan juda yorug' bo'lib ketyapti». At 2600 cd, aimed level, a white car 6 m ahead
+   * burnt out and the glow veiled the screen; now LAMP cd with the physical fall-off, and dipped
+   * as low beams are (the hot spot on the road about 6 m ahead, not on the bumper in front).
    */
   _headlights(car) {
     this._lamps?.forEach((l) => (l.removeFromParent(), l.target.removeFromParent(), l.dispose()));
@@ -86,10 +129,10 @@ export class Race extends Ride {
     if (!car) return;
     const s = car.size;
     for (const side of [1, -1]) {
-      const lamp = new SpotLight('#eef3ff', 0, 140, 0.44, 0.6, 1.7);
+      const lamp = new SpotLight('#eef3ff', 0, 70, 0.38, 0.75, 2);
       lamp.position.set(side * s.x * 0.32, s.y * 0.45, s.z / 2 - 0.3);
       const target = new Object3D();
-      target.position.set(side * s.x * 0.2, -0.4, s.z / 2 + 30);
+      target.position.set(side * s.x * 0.2, -1.6, s.z / 2 + 20);
       lamp.target = target;
       car.root.add(lamp, target);
       this._lamps.push(lamp);
@@ -103,6 +146,7 @@ export class Race extends Ride {
     this._lamps?.forEach((l) => (l.removeFromParent(), l.target.removeFromParent(), l.dispose()));
     this._lamps = null;
     this.ambience?.stop();
+    this.combat?.pause();
     if (this._mapCredit) this._mapCredit.hidden = false;
     clearTimeout(this._lightsTimer);
     this.race = null;
@@ -114,7 +158,8 @@ export class Race extends Ride {
   /** To the grid, the lights, and the race from the top. */
   start() {
     const t = this.track;
-    const slot = t.slots[0];
+    this.playerSlot = this.combat ? PLAYER_SLOT : 0;
+    const slot = t.slots[this.playerSlot];
     this.app.sim && (this.app.sim.speed = 0);
     this.placeCar(slot.x, slot.z, slot.heading);
     this._lastRoad = { x: slot.x, z: slot.z, heading: slot.heading };
@@ -138,6 +183,7 @@ export class Race extends Ride {
     t.startLights.set('off');
     clearTimeout(this._lightsTimer);
     this.app.hud.ride.banner(null);
+    this.combat?.start();
     r.armed = false;
     r.arm = () => {
       // the lights: one pair a second, then out after a moment nobody can guess
@@ -176,6 +222,12 @@ export class Race extends Ride {
   /** Until the lights go out the car stays on the grid: the engine may rev, the wheels may not. */
   control(dt) {
     const r = this.race;
+    // a wreck has no driver until it is back on the road
+    if (this.combat?.player.wreck) {
+      this.app.throttleTarget = 0;
+      this.app.sim.brake = 0.4;
+      return;
+    }
     if (r && (r.state === 'grid' || r.state === 'lights')) {
       const sim = this.app.sim;
       if (sim.gear !== 0 && !sim.shifting) sim.shiftDown?.();
@@ -187,23 +239,32 @@ export class Race extends Ride {
     super.control(dt);
   }
 
-  afterCar(dt) {
+  /** Drift points belong to the free ride; in a race the middle of the screen is the fight's. */
+  _score() {}
+
+  /**
+   * @param {number} dt the clamped step for looks
+   * @param {number} [real] the time that really passed, as the car's physics had it: the race
+   *   clock and the fight run on it, so a slow frame changes neither a lap time nor the field.
+   */
+  afterCar(dt, real = dt) {
     super.afterCar(dt);
     this.graphics.tick(dt);
     if (this._lampsCar !== this.stage.car) this._headlights(this.stage.car);
     const on = this.app.sim?.state === 'running' || this.app.sim?.state === 'starting' ? 1 : 0;
-    for (const l of this._lamps ?? []) l.intensity += (on * 2600 - l.intensity) * Math.min(1, dt * 8);
+    for (const l of this._lamps ?? []) l.intensity += (on * LAMP - l.intensity) * Math.min(1, dt * 8);
     // the track's own sound, once there is sound at all (the first click or key starts it)
     if (this.def.ambience && this.app.audio?.ctx) {
       this.ambience ??= new Ambience(this.app.audio, this.def.ambience);
       if (!this.ambience.on) this.ambience.start();
       this.ambience.update(this.vehicle.x, this.vehicle.z);
     }
-    this._timing(dt);
+    this._timing(dt, real);
+    this.combat?.update(dt, real);
   }
 
   /** Laps: the distance driven past the start line, in whole laps of the centre line. */
-  _timing(dt) {
+  _timing(dt, real = dt) {
     const r = this.race;
     if (!r) return;
     const t = this.track;
@@ -220,7 +281,7 @@ export class Race extends Ride {
       else if (engine === 'off') this.app.hud.ride.banner('DVIGATELNI YOQING', 400, '', 'Enter');
     }
     const running = r.state === 'go';
-    if (running) r.time += dt;
+    if (running) r.time += real;
     // the wrong way: going backwards along the track for more than a second
     const speed = this.app.sim?.speed ?? 0;
     r.wrong = d < 0 && speed > 3 && !this.reverse ? r.wrong + dt : Math.max(0, r.wrong - dt * 2);
@@ -245,7 +306,8 @@ export class Race extends Ride {
         if (r.lap >= this.laps) {
           r.state = 'finished';
           const total = r.lapTimes.reduce((a, b) => a + b, 0);
-          this.app.hud.ride.banner(`MARRA! ${lapTime(total)}`, 6000, 'finish', `Eng yaxshi aylana ${lapTime(Math.min(...r.lapTimes))} · qayta boshlash: ↻`);
+          const place = this.combat?.place;
+          this.app.hud.ride.banner(place ? `MARRA! ${place}-O‘RIN` : 'MARRA!', 7000, 'finish', `${lapTime(total)} · eng yaxshi aylana ${lapTime(Math.min(...r.lapTimes))} · qayta boshlash: ↻`);
         } else {
           // the gap to the best lap, as a timing screen shows it: −1.234 or +0.512
           const sign = delta === null ? '' : `${delta <= 0 ? '−' : '+'}${Math.abs(delta) < 60 ? Math.abs(delta).toFixed(3) : lapTime(Math.abs(delta))}`;
@@ -274,6 +336,6 @@ export class Race extends Ride {
   }
 
   _where(force) {
-    if (force) this.app.hud.setWhere(this.def.name, `Vaqtga poyga · ${this.laps} aylana`);
+    if (force) this.app.hud.setWhere(this.def.name, `Qurolli poyga · ${this.laps} aylana · 8 mashina`);
   }
 }

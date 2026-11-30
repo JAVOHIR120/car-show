@@ -247,7 +247,7 @@ export class Stage {
       if (this.car.update(dt, state, this.reducedMotion)) active = true;
       this._watchBlurCost(real);
     }
-    this.ride?.afterCar(dt);
+    this.ride?.afterCar(dt, real);
     if (active || this._needsRender) {
       this._draw();
       this._needsRender = false;
