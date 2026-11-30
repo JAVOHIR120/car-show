@@ -4,6 +4,7 @@
 import { AgXToneMapping, MathUtils, Matrix4, Scene, Vector3, WebGLRenderTarget } from 'three';
 import { createPost } from './post.js';
 import { Cockpit } from '../scene/cockpit.js';
+import { bakeShadows, carFrames } from '../scene/shadowProxy.js';
 import { RoadAudio } from '../audio/roadAudio.js';
 import { assetUrl } from '../assetUrl.js';
 import { loadCity } from './cityData.js';
@@ -223,6 +224,7 @@ export class Ride {
     this.vehicle.drift = this.drift;
     this.marks.setCar(stage.car);
     this._cockpitFor(stage.car);
+    this._bakeCar(stage.car);
     const s = this.data.spawn;
     this.reverse = false;
     this.input.steer = this.input.gas = this.input.brake = this.input.handbrake = 0;
@@ -264,6 +266,7 @@ export class Ride {
     this.reverse = false;
     this.cockpit?.dispose();
     this.cockpit = null;
+    this._bakeCar(null);
     this.road?.silence();
     city.group.removeFromParent();
     scene.background = s.background;
@@ -786,6 +789,7 @@ export class Ride {
     this._warmStep();
     this._applyPose();
     if (this.cockpit?.car !== this.stage.car) this._cockpitFor(this.stage.car);
+    if (this._shadowCar !== this.stage.car) this._bakeCar(this.stage.car);
     const sim = this.app.sim;
     this.cockpit?.update(dt, {
       rpm: sim?.rpm ?? 0,
@@ -889,6 +893,18 @@ export class Ride {
     this.city.group.add(root);
     if (!this.scans.includes(w.loaded)) this.scans.push(w.loaded);
     this.stage.invalidate();
+  }
+
+  /**
+   * The car's pieces merged for the sun's shadow map, one draw per moving part instead of some
+   * 250 (shadowProxy.js: the shadow stays the same); undone when the car leaves the street.
+   */
+  _bakeCar(car) {
+    this._shadowBake?.restore();
+    // the cockpit's moving parts (steering wheel, needles) move on their own too
+    const live = this.cockpit?.car === car ? [...this.cockpit.steer.map((s) => s.o), ...this.cockpit.needles.map((n) => n.o)] : [];
+    this._shadowBake = car ? bakeShadows(car.root, [...carFrames(car), ...live]) : null;
+    this._shadowCar = car;
   }
 
   /** The live steering wheel, needles and screens of the car now on the street. */

@@ -32,7 +32,8 @@ export class SettingsPanel {
         <div class="gfx__field"><span>G‘ildirak xiraligi</span><div class="gfx__seg" data-key="blur">
           <button type="button" data-v="1">O‘chiq</button><button type="button" data-v="4">O‘rta</button><button type="button" data-v="8">Yuqori</button></div></div>
         <label class="gfx__field gfx__check"><span>Kadrlar soni (FPS)</span><input type="checkbox" id="gfx-fps"></label>
-        <p class="gfx__hint">Avto: kompyuter kuchiga qarab tanlaydi va kadrlar sekinlashsa o‘zi pasaytiradi.</p>
+        <p class="gfx__hint">Avto: videokartaga qarab bir marta tanlaydi; poyga davomida grafika o‘zgarmaydi.</p>
+        <p class="gfx__hint gfx__gpu" id="gfx-gpu"></p>
       </div>`;
     root.append(el);
     const fps = document.createElement('div');
@@ -46,6 +47,11 @@ export class SettingsPanel {
     this.scale = $('#gfx-scale');
     this.scaleV = $('#gfx-scale-v');
     this.fps = $('#gfx-fps');
+    // the card the game draws on, as the browser names it ("ANGLE (NVIDIA, NVIDIA GeForce RTX
+    // 3050 Laptop GPU (0x…) Direct3D11 …)" → the card's own name)
+    const gpu = String(this.g.stage.gpu ?? '');
+    const name = (gpu.match(/ANGLE \([^,]+,\s*([^,(]+)/)?.[1] ?? gpu).trim();
+    $('#gfx-gpu').textContent = name ? `Videokarta: ${name}${this.g.stage.gpuWeak ? ' (ichki, kuchsiz)' : ''}` : '';
     el.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => this.g.choose(b.dataset.preset)));
     el.querySelectorAll('.gfx__seg').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>

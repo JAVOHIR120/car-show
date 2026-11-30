@@ -30,6 +30,7 @@ import { AREA } from '../ride/cityData.js';
 import { sampleLoop, strip, offsetLine, nearestSample } from './trackGeom.js';
 import { surface } from './assets.js';
 import { makeSky } from './sky.js';
+import { SHADOW_ONLY } from '../scene/shadowProxy.js';
 
 const UP = new Vector3(0, 1, 0);
 
@@ -559,6 +560,8 @@ export async function buildTrack({ renderer, def, quality, weak = false, onProgr
   key.shadow.mapSize.set(mapSize, mapSize);
   Object.assign(key.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 10, far: 520 });
   key.shadow.camera.updateProjectionMatrix();
+  // the cars' merged shadow casters (shadowProxy.js) live on a layer of their own
+  key.shadow.camera.layers.enable(SHADOW_ONLY);
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.05;
   key.shadow.radius = 3;

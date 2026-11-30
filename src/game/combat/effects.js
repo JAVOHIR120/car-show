@@ -198,6 +198,8 @@ class Layer {
       t[i * 3 + 2] = p.tint.b * b;
     }
     this.geometry.instanceCount = list.length;
+    // an empty layer is still a draw call (with no instances): out of the frame until it has some
+    this.mesh.visible = list.length > 0;
     this.aOffset.needsUpdate = this.aData.needsUpdate = this.aTint.needsUpdate = true;
     this.aOffset.clearUpdateRanges();
     this.aData.clearUpdateRanges();

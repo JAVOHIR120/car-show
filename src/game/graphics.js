@@ -1,6 +1,6 @@
 // Graphics settings for the races: a preset (low, medium, high, ultra) or each setting by hand, and
-// "auto", which starts from what the graphics card is and then follows the frame time, stepping
-// down when frames come slow and back up when there is room. Kept in the browser (localStorage).
+// "auto", which chooses from what the graphics card is (and keeps it: see tick). Kept in the
+// browser (localStorage).
 //
 //   scale     share of the screen's pixel density the picture is drawn at (0.5 .. 1)
 //   shadows   0 (none), 2048 or 4096: the size of the shadow map round the car
@@ -139,9 +139,12 @@ export class Graphics {
   }
 
   /**
-   * Every frame: the frame rate for the counter and, in auto mode, the steps: two seconds of frames
-   * slower than 21 ms take it a preset down; six seconds faster than 11 ms, a preset up (never
-   * above what the card was found to be).
+   * Every frame: the frame rate for the counter. Auto mode no longer steps the preset during play.
+   * The owner (2026-12-01): «o'yin grafikasiga tasir qilmasdan ... fpsni oshir». A step changed
+   * the picture in the middle of a race (ambient occlusion off, smaller shadows), and every step
+   * compiled the shaders again, a freeze of half a second. Another program holding the graphics
+   * card (a voice-cloning job did) made it step down while the game itself was not the load.
+   * Auto now chooses once, from the card, and the player picks another preset by hand.
    */
   tick(dt) {
     const f = this._frames;
@@ -153,24 +156,6 @@ export class Graphics {
     this.fps = 1 / mean;
     f.sum = f.n = 0;
     this.onChange?.();
-    if (this.mode !== 'auto') return;
-    f.cool = Math.max(0, f.cool - 0.5);
-    f.slowFor = mean > 0.021 ? f.slowFor + 0.5 : 0;
-    f.fastFor = mean < 0.011 ? f.fastFor + 0.5 : 0;
-    const at = ORDER.indexOf(this.preset);
-    if (f.cool === 0 && f.slowFor >= 2 && at > 0) {
-      this.preset = ORDER[at - 1];
-      this.values = { ...PRESETS[this.preset] };
-      f.slowFor = 0;
-      f.cool = 4;
-      this.apply();
-    } else if (f.cool === 0 && f.fastFor >= 6 && at < ORDER.indexOf(this.detected)) {
-      this.preset = ORDER[at + 1];
-      this.values = { ...PRESETS[this.preset] };
-      f.fastFor = 0;
-      f.cool = 6;
-      this.apply();
-    }
   }
 
   dispose() {

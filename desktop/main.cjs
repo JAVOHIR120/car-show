@@ -3,10 +3,24 @@
 // of its models, sounds and data works as it does on the web.
 const { app, BrowserWindow, Menu, net, protocol, shell } = require('electron');
 const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
-// laptops with two graphics chips: the fast one (Windows otherwise often hands out the slow one)
+// Laptops with two graphics chips: always the fast one. Chromium is asked for it, and Windows is
+// told too, in its own per-program setting (Settings > Display > Graphics: "High performance"),
+// which it reads when the graphics process opens the card. The portable .exe runs a copy unpacked
+// in the temp folder, so both that copy and the .exe the player started are written. Per user,
+// no administrator rights; done before anything opens the card.
 app.commandLine.appendSwitch('force_high_performance_gpu');
+if (process.platform === 'win32') {
+  const exes = [process.execPath, process.env.PORTABLE_EXECUTABLE_FILE].filter(Boolean);
+  for (const exe of new Set(exes)) {
+    spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', '/v', exe, '/t', 'REG_SZ', '/d', 'GpuPreference=2;', '/f'], { windowsHide: true, timeout: 3000 });
+  }
+}
+// a card on the driver's blocklist would otherwise be left for software drawing
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
 // the game keeps its pace when the window is behind another one
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
@@ -33,6 +47,21 @@ function createWindow() {
     win.maximize();
     win.show();
   });
+  // The game's processes (this one, the page's and the graphics process) a step above normal, so
+  // a job in the background (a render, a download) does not take the processor from a race.
+  // Above normal, not high: the rest of the computer still answers.
+  const raise = () => {
+    for (const m of app.getAppMetrics()) {
+      try {
+        os.setPriority(m.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+      } catch {
+        /* a process that has just ended */
+      }
+    }
+  };
+  win.webContents.once('did-finish-load', raise);
+  app.on('child-process-gone', () => setTimeout(raise, 2000));
+  setTimeout(raise, 15000);
   win.loadURL('app://game/index.html?race=port');
   // F11: full screen and back (Esc stays the game's: it opens the graphics settings)
   win.webContents.on('before-input-event', (event, input) => {

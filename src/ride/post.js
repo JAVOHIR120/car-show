@@ -4,14 +4,14 @@
 // trees), a faint glow round the brightest light, a colour grade with a vignette and a little
 // grain, and last the tone curve (AgX: highlights roll off like film instead of clipping).
 // Only on a discrete graphics card: on built-in graphics the ride draws straight to the screen.
-import { DepthTexture, HalfFloatType, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { DepthTexture, HalfFloatType, Matrix4, NearestFilter, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 
 /**
  * Highlights held under a ceiling before the glow. A lamp's specular spot on glossy paint (a car
@@ -114,7 +114,102 @@ class AoVeil extends Pass {
   }
 
   render() {
-    for (const o of this.scene.userData.noAo ?? []) o.visible = this.visibleAfter;
+    // back as each was (an effects layer with nothing to draw stays hidden)
+    for (const o of this.scene.userData.noAo ?? []) {
+      if (this.visibleAfter) o.visible = o.userData.aoWasVisible ?? true;
+      else {
+        o.userData.aoWasVisible = o.visible;
+        o.visible = false;
+      }
+    }
+  }
+}
+
+/**
+ * The picture's surface normals, worked out from the depth buffer once a frame. The ambient
+ * occlusion and its denoiser worked each one out again wherever they looked: the denoiser for
+ * every one of its 16 samples, some 150 depth reads a pixel and 6 ms of a 13 ms frame on an
+ * RTX 3050 at 1080p. The same function (three's GTAOShader / PoissonDenoiseShader
+ * computeNormalFromDepth, copied as it is) now runs once a pixel into a half-float picture that
+ * both read, nearest-texel, as they read the depth itself.
+ */
+class NormalFromDepth extends Pass {
+  constructor(camera, w, h) {
+    super();
+    this.needsSwap = false;
+    this.camera = camera;
+    this.target = new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
+    this.material = new ShaderMaterial({
+      name: 'NormalFromDepth',
+      uniforms: { tDepth: { value: null }, cameraProjectionMatrixInverse: { value: new Matrix4() } },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform sampler2D tDepth;
+        uniform mat4 cameraProjectionMatrixInverse;
+        vec3 getViewPosition( const in vec2 screenPosition, const in float depth ) {
+          #ifdef USE_REVERSED_DEPTH_BUFFER
+            vec4 clipSpacePosition = vec4( vec2( screenPosition ) * 2.0 - 1.0, depth, 1.0 );
+          #else
+            vec4 clipSpacePosition = vec4( vec3( screenPosition, depth ) * 2.0 - 1.0, 1.0 );
+          #endif
+          vec4 viewSpacePosition = cameraProjectionMatrixInverse * clipSpacePosition;
+          return viewSpacePosition.xyz / viewSpacePosition.w;
+        }
+        float fetchDepth( const ivec2 uv ) {
+          return texelFetch( tDepth, uv.xy, 0 ).r;
+        }
+        vec3 computeNormalFromDepth( const vec2 uv ) {
+          vec2 size = vec2( textureSize( tDepth, 0 ) );
+          ivec2 p = ivec2( uv * size );
+          float c0 = fetchDepth( p );
+          float l2 = fetchDepth( p - ivec2( 2, 0 ) );
+          float l1 = fetchDepth( p - ivec2( 1, 0 ) );
+          float r1 = fetchDepth( p + ivec2( 1, 0 ) );
+          float r2 = fetchDepth( p + ivec2( 2, 0 ) );
+          float b2 = fetchDepth( p - ivec2( 0, 2 ) );
+          float b1 = fetchDepth( p - ivec2( 0, 1 ) );
+          float t1 = fetchDepth( p + ivec2( 0, 1 ) );
+          float t2 = fetchDepth( p + ivec2( 0, 2 ) );
+          float dl = abs( ( 2.0 * l1 - l2 ) - c0 );
+          float dr = abs( ( 2.0 * r1 - r2 ) - c0 );
+          float db = abs( ( 2.0 * b1 - b2 ) - c0 );
+          float dt = abs( ( 2.0 * t1 - t2 ) - c0 );
+          vec3 ce = getViewPosition( uv, c0 ).xyz;
+          vec3 dpdx = ( dl < dr ) ? ce - getViewPosition( ( uv - vec2( 1.0 / size.x, 0.0 ) ), l1 ).xyz : -ce + getViewPosition( ( uv + vec2( 1.0 / size.x, 0.0 ) ), r1 ).xyz;
+          vec3 dpdy = ( db < dt ) ? ce - getViewPosition( ( uv - vec2( 0.0, 1.0 / size.y ) ), b1 ).xyz : -ce + getViewPosition( ( uv + vec2( 0.0, 1.0 / size.y ) ), t1 ).xyz;
+          return normalize( cross( dpdx, dpdy ) );
+        }
+        void main() {
+          gl_FragColor = vec4( computeNormalFromDepth( vUv ), 1.0 );
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.quad = new FullScreenQuad(this.material);
+  }
+
+  setSize(w, h) {
+    this.target.setSize(w, h);
+  }
+
+  render(renderer) {
+    this.material.uniforms.cameraProjectionMatrixInverse.value.copy(this.camera.projectionMatrixInverse);
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    this.quad.render(renderer);
+    renderer.setRenderTarget(was);
+  }
+
+  dispose() {
+    this.target.dispose();
+    this.material.dispose();
+    this.quad.dispose();
   }
 }
 
@@ -143,7 +238,16 @@ export function createPost(renderer, scene, camera, o = {}) {
   const output = new OutputPass();
   const ceiling = new ShaderPass(Ceiling);
   const useAo = o.ao !== false;
-  for (const pass of useAo ? [scenePass, new AoVeil(scene, false), ao, new AoVeil(scene, true), ceiling, glow, grade, output] : [scenePass, ceiling, glow, grade, output]) composer.addPass(pass);
+  // the normals once a frame, read by the occlusion and its denoiser (type 2: a plain vector)
+  const normals = useAo ? new NormalFromDepth(camera, w, h) : null;
+  if (normals) {
+    ao.setGBuffer(target.depthTexture, normals.target.texture);
+    for (const m of [ao.gtaoMaterial, ao.pdMaterial]) {
+      m.defines.NORMAL_VECTOR_TYPE = 2;
+      m.needsUpdate = true;
+    }
+  }
+  for (const pass of useAo ? [scenePass, new AoVeil(scene, false), normals, ao, new AoVeil(scene, true), ceiling, glow, grade, output] : [scenePass, ceiling, glow, grade, output]) composer.addPass(pass);
   const now = new Vector2();
 
   return {
@@ -160,6 +264,7 @@ export function createPost(renderer, scene, camera, o = {}) {
       // the scene is drawn into whichever buffer is the read buffer this frame: its depth
       const depth = composer.readBuffer.depthTexture;
       if (useAo) {
+        normals.material.uniforms.tDepth.value = depth;
         ao.gtaoMaterial.uniforms.tDepth.value = depth;
         ao.pdMaterial.uniforms.tDepth.value = depth;
       }
@@ -170,6 +275,7 @@ export function createPost(renderer, scene, camera, o = {}) {
     dispose() {
       composer.dispose();
       ao.dispose();
+      normals?.dispose();
       glow.dispose();
       ceiling.dispose();
       output.dispose();

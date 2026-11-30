@@ -10,6 +10,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrl, withRetry, fetchAsset } from '../../assetUrl.js';
 import { Vehicle } from '../../ride/vehicle.js';
 import { carById } from '../../cars.js';
+import { bakeShadows } from '../../scene/shadowProxy.js';
 
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
@@ -169,6 +170,8 @@ async function template(id) {
     });
   glass(t.near, false);
   glass(t.far, true);
+  // into the sun's shadow map as five draws a copy (body and four wheels), not thirty
+  for (const root of [t.near, t.far]) bakeShadows(root, root.children.filter((c) => c.name.startsWith('wheel-')));
   // where the wheels stand: the wheelbase and the wheel radius (in metres, after the scale)
   const ws = t.near.children.filter((c) => c.name.startsWith('wheel-'));
   const zs = ws.map((w) => w.position.z * scale);
