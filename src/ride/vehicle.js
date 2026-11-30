@@ -216,22 +216,33 @@ export class Vehicle {
     if (hit) {
       this.x = c.x;
       this.z = c.z;
-      // how squarely the car was driving into it
+      // The car's velocity over the ground, split against the wall: the part into it is taken
+      // (and a little given back as a bounce), the part along it scrapes on, losing speed to
+      // friction in proportion to how hard the car was pressed in. A glancing touch keeps most
+      // of the speed and swings the nose along the wall; a square hit stops the car.
       const vx = fx * v + lx * this.vy;
       const vz = fz * v + lz * this.vy;
-      const vs = Math.hypot(vx, vz) || 1;
-      const into = -(vx * hit.nx + vz * hit.nz) / vs;
-      if (into > 0) {
-        keep = Math.max(0, 1 - hit.depth * (1.2 + 5 * into));
-        this.bump = Math.max(this.bump, Math.min(1, into * vs * 0.12));
-        // the sideways speed into the wall goes; a glancing touch turns the nose along it
-        const side = this.vy * (lx * hit.nx + lz * hit.nz);
-        if (side < 0) this.vy *= 0.3;
-        this.yawRate *= keep;
-        if (into < 0.75) {
-          const turn = hit.nx * Math.cos(this.heading) - hit.nz * Math.sin(this.heading);
-          this.heading += Math.sign(turn) * Math.min(0.3, hit.depth * 0.5) * (1 - into) * Math.sign(v || 1);
+      const vs = Math.hypot(vx, vz);
+      const vn = vx * hit.nx + vz * hit.nz; // negative: into the wall
+      if (vn < -0.05 && vs > 0.1) {
+        const into = -vn / vs;
+        const tnx = vx - vn * hit.nx;
+        const tnz = vz - vn * hit.nz;
+        const tl = Math.hypot(tnx, tnz);
+        const scrape = tl > 1e-3 ? Math.max(0, 1 - (0.35 * -vn) / tl) : 0;
+        const bounce = 0.18 * Math.min(1, 6 / Math.max(1, -vn)); // hard hits bounce less, as metal folds
+        const wx = tnx * scrape - bounce * vn * hit.nx;
+        const wz = tnz * scrape - bounce * vn * hit.nz;
+        const along = wx * fx + wz * fz;
+        keep = Math.abs(v) > 0.05 ? Math.max(0, along / v) : 1;
+        this.vy = wx * lx + wz * lz;
+        if (Math.hypot(wx, wz) > 0.8) {
+          const go = Math.atan2(wx, wz) + (v < 0 ? Math.PI : 0);
+          const turn = Math.atan2(Math.sin(go - this.heading), Math.cos(go - this.heading));
+          this.heading += turn * Math.min(1, 0.6 * (1 - into) + 0.1);
         }
+        this.yawRate *= 0.4;
+        this.bump = Math.max(this.bump, Math.min(1, -vn * 0.09));
       }
     }
     // The edge of the map is a wall too.

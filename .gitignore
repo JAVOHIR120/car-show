@@ -6,3 +6,7 @@ assets-src/
 .DS_Store
 _snaps/
 .claude/
+desktop/node_modules/
+desktop/app/
+desktop/release/
+desktop/*.err

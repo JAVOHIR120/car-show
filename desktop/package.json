@@ -1,0 +1,31 @@
+{
+  "name": "car-show-desktop",
+  "productName": "Car Show",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Car Show as a Windows program: the race in its own window.",
+  "author": "JAVOHIR120",
+  "main": "main.cjs",
+  "scripts": {
+    "prepare-app": "node prepare.mjs",
+    "start": "electron .",
+    "dist": "node prepare.mjs && electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.github.javohir120.carshow",
+    "productName": "Car Show",
+    "copyright": "Car Show",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["main.cjs", "build/icon.png", "app/**/*"],
+    "asar": true,
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "icon": "build/icon.png"
+    },
+    "portable": { "artifactName": "CarShow-${version}-portable.exe" }
+  }
+}

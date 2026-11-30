@@ -61,7 +61,16 @@ export class RideHud {
         <div class="fh-nav__text"><b id="fh-nav-dist"></b><span id="fh-nav-street"></span></div>
         <div class="fh-nav__left" id="fh-nav-left"></div>
       </div>
-      <dl class="fh-tel" id="fh-tel" hidden></dl>`;
+      <dl class="fh-tel" id="fh-tel" hidden></dl>
+      <div class="fh-race" id="fh-race" hidden>
+        <div class="fh-race__lap"><span>AYLANA</span><b id="fh-lap">1/3</b></div>
+        <b class="fh-race__time" id="fh-time">0:00.000</b>
+        <dl class="fh-race__rows">
+          <div><dt>Oxirgi</dt><dd id="fh-last">–</dd></div>
+          <div><dt>Eng yaxshi</dt><dd id="fh-best">–</dd></div>
+        </dl>
+      </div>
+      <div class="fh-banner" id="fh-banner" aria-live="assertive"><b id="fh-banner-text"></b><span id="fh-banner-sub"></span></div>`;
     root.append(el);
     const $ = (id) => el.querySelector(`#${id}`);
     this.el = el;
@@ -84,6 +93,14 @@ export class RideHud {
       navStreet: $('fh-nav-street'),
       navLeft: $('fh-nav-left'),
       tel: $('fh-tel'),
+      race: $('fh-race'),
+      lap: $('fh-lap'),
+      time: $('fh-time'),
+      last: $('fh-last'),
+      best: $('fh-best'),
+      banner: $('fh-banner'),
+      bannerText: $('fh-banner-text'),
+      bannerSub: $('fh-banner-sub'),
     };
     this._last = {};
     this._redline = 0;
@@ -194,6 +211,37 @@ export class RideHud {
     this._set('navDist', next.distance, (v) => (d.navDist.textContent = v));
     this._set('navStreet', next.street ?? '', (v) => (d.navStreet.textContent = v));
     this._set('navLeft', next.left ?? '', (v) => (d.navLeft.textContent = v));
+  }
+
+  /** The race panel: lap, this lap's time, the last and the best (or null to hide). */
+  race(r) {
+    const d = this.dom;
+    if (!r) {
+      d.race.hidden = true;
+      return;
+    }
+    d.race.hidden = false;
+    this._set('lap', `${r.lap}/${r.laps}`, (v) => (d.lap.textContent = v));
+    this._set('time', r.time, (v) => (d.time.textContent = v));
+    this._set('last', r.last, (v) => (d.last.textContent = v));
+    this._set('best', r.best, (v) => (d.best.textContent = v));
+  }
+
+  /**
+   * A big message in the middle (the start, a lap, the finish, the wrong way) for `ms`; kind
+   * '' | 'best' | 'warn' | 'finish' colours it; null clears it.
+   */
+  banner(text, ms = 1800, kind = '', sub = '') {
+    const d = this.dom;
+    clearTimeout(this._bannerTimer);
+    if (!text) {
+      d.banner.className = 'fh-banner';
+      return;
+    }
+    d.bannerText.textContent = text;
+    d.bannerSub.textContent = sub;
+    d.banner.className = `fh-banner is-on${kind ? ` is-${kind}` : ''}`;
+    this._bannerTimer = setTimeout(() => (d.banner.className = 'fh-banner'), ms);
   }
 
   /** Telemetry rows [[label, value], ...], or null to hide. */

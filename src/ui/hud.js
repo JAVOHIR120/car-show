@@ -31,6 +31,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 12a6.8 6.8 0 1 0 2-4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4.6 4.6v3.8h3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-8 7 8 7z" fill="currentColor"/></svg>',
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7z" fill="currentColor"/></svg>',
+  gear:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5l1.6 1.2-1.7 2.9-1.9-.7a7.6 7.6 0 0 1-1.6.9l-.3 2h-3.4l-.3-2a7.6 7.6 0 0 1-1.6-.9l-1.9.7-1.7-2.9 1.6-1.2a7.4 7.4 0 0 1 0-1.9L4.7 10.4l1.7-2.9 1.9.7a7.6 7.6 0 0 1 1.6-.9l.3-2h3.4l.3 2a7.6 7.6 0 0 1 1.6.9l1.9-.7 1.7 2.9-1.6 1.2a7.4 7.4 0 0 1 0 1.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
   drift:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19.5c4.2-.4 7-2.6 8.4-6.6S16 6.1 20.5 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3.8 15.2c2.9-.4 4.8-1.9 5.8-4.6s2.8-4.5 6-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="2.2 2.6"/></svg>',
   power:
@@ -86,9 +88,10 @@ export class Hud {
       <header class="top">
         <div class="brand"><span class="brand__mark">CAR SHOW</span><span class="brand__sub">3D ko‘rgazma</span></div>
         <div class="top__actions">
-          <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Samarqand ko‘chalarida sayr">${ICONS.wheel}<span id="ride-label">Sayr</span></button>
+          <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Poyga trassasiga chiqish">${ICONS.wheel}<span id="ride-label">Poyga</span></button>
           <button class="icon-btn ride-tool drift-btn" id="btn-drift" type="button" aria-pressed="false" aria-label="Drift rejimi (F)" title="Drift rejimi (F)">${ICONS.drift}</button>
-          <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Kamerani almashtirish (C)">${ICONS.camera}</button>
+          <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Kamerani almashtirish (Tab)">${ICONS.camera}</button>
+          <button class="icon-btn ride-tool" id="btn-gfx" type="button" aria-label="Grafika sozlamalari (Esc)" title="Grafika (Esc)">${ICONS.gear}</button>
           <button class="icon-btn ride-tool" id="btn-reset" type="button" aria-label="Yo‘lga qaytarish (R)">${ICONS.reset}</button>
           <button class="icon-btn" id="btn-info" type="button" aria-expanded="false" aria-controls="credits" aria-label="Manbalar va litsenziyalar">${ICONS.info}</button>
           <button class="icon-btn" id="btn-sound" type="button" aria-pressed="false" aria-label="Ovozni o‘chirish yoki yoqish (M)">${ICONS.sound}</button>
@@ -173,6 +176,7 @@ export class Hud {
           <span><kbd>T</kbd> telemetriya</span>
           <span><kbd>H</kbd> signal</span>
           <span><kbd>Enter</kbd> dvigatel</span>
+          <span><kbd>Esc</kbd> grafika</span>
         </div>
 
         <div class="keys keys--show" aria-hidden="true">
@@ -253,6 +257,7 @@ export class Hud {
     d.ride.addEventListener('click', () => this.h.onRide?.());
     d.cam.addEventListener('click', () => this.h.onCamera?.());
     d.drift.addEventListener('click', () => this.h.onDrift?.());
+    this.root.querySelector('#btn-gfx').addEventListener('click', () => this.h.onSettings?.());
     this._hold(d.hand, (on) => this.h.onHandbrake?.(on ? 1 : 0));
     d.reset.addEventListener('click', () => this.h.onReset?.());
     this._hold(d.steerLeft, (on) => this._steer('left', on));
@@ -313,8 +318,8 @@ export class Hud {
     const ride = mode === 'ride';
     this.root.classList.toggle('is-ride', ride);
     this.dom.ride.setAttribute('aria-pressed', ride ? 'true' : 'false');
-    this.dom.rideLabel.textContent = ride ? 'Zalga' : 'Sayr';
-    this.dom.ride.setAttribute('aria-label', ride ? 'Ko‘rgazma zaliga qaytish' : 'Samarqand ko‘chalarida sayr');
+    this.dom.rideLabel.textContent = ride ? 'Garaj' : 'Poyga';
+    this.dom.ride.setAttribute('aria-label', ride ? 'Garajga qaytish' : 'Poyga trassasiga chiqish');
     this._steerKeys.left = this._steerKeys.right = false;
     this._steer('left', false);
     this._space(false);

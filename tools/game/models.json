@@ -1,0 +1,18 @@
+{
+  "about": "The race tracks' downloaded models (Sketchfab, CC BY 4.0). Download each GLB from https://sketchfab.com/3d-models/<uid> (signed in) into assets-src/game/sketchfab/<id>.glb, then run: node tools/game/opt-model.mjs assets-src/game/sketchfab/<id>.glb public/game/models/<id>.glb <args>. The scale used in the game is in src/game/tracks/portModels.js.",
+  "models": [
+    { "id": "container_ship", "uid": "aaa41cca946b4a08bc08cf692b7757be", "title": "Container Ship", "author": "RM02", "args": "--color 2048 --data 1024 --ratio 0.6 --error 0.0005" },
+    { "id": "port_crane_sokol", "uid": "4964eaa7634e47c9bac4c2a74fa91c20", "title": "Port crane \"Sokol\"", "author": "Vitaliy Kovalchuk (Domender)", "args": "--color 2048 --data 1024 --drop Decor_Decor" },
+    { "id": "warehouses", "uid": "e6e105d35b3f486292c42ffa52f363c0", "title": "Warehouses", "author": "99.Miles", "args": "--color 1024 --data 1024" },
+    { "id": "brick_works", "uid": "4bb58f7548c7464ebdf41a51958f712a", "title": "Modular industrial building", "author": "Niko_Forest1889 (adiko1889)", "args": "--color 2048 --data 1024 --drop Object007" },
+    { "id": "brick_block", "uid": "770acf6b0da74af397f748d95141f8be", "title": "industrial building", "author": "spicybamer", "args": "--color 2048 --data 1024" },
+    { "id": "small_warehouse", "uid": "c7f4c017c20943cb9e9e559822a5c402", "title": "Small Warehouse", "author": "Wardster (WardsterSAW)", "args": "--color 2048 --data 1024" },
+    { "id": "storage_tanks", "uid": "bd3ac97071104b64bc388a155b64f79e", "title": "Large Industrial Storage Tanks", "author": "Duane's Mind (duanesmind)", "args": "--color 1024 --data 1024" },
+    { "id": "container_truck", "uid": "94e20c1da2ed48a895a8dc4d8c86cfd9", "title": "DAV Container Truck – Realistic Model", "author": "jairobman", "args": "--color 1024 --data 512" },
+    { "id": "rtg_crane", "uid": "ae2b1da54f6a4e28ba5f7daa1c6dc5b8", "title": "Crane Harbour", "author": "jhervianto", "args": "--color 1024 --data 512 --ratio 0.15 --error 0.012" },
+    { "id": "tugboat", "uid": "1bbadbe4ab0a4b2599cd3f450942e6fe", "title": "Rastar 3200 tugboat", "author": "Brout (davidbroutian)", "args": "--color 2048 --data 1024 --ratio 0.5 --error 0.002" },
+    { "id": "light_tower", "uid": "9addea6a4129438b83a1fc3ed4a784ec", "title": "Light Tower", "author": "krambulini", "args": "--color 1024 --data 512 --ratio 0.45 --error 0.003" },
+    { "id": "street_light", "uid": "df766545c1af4184b7f0291147b21b5d", "title": "Street Light Pole – Low Poly / Game Ready – Free", "author": "marcosnegrao", "args": "--strip --ratio 0.2 --error 0.01" },
+    { "id": "stadium_light", "uid": "425625d154084a29a194dd2b0bb52fd5", "title": "Stadium Light", "author": "thundermind", "args": "--strip --ratio 0.12 --error 0.01 --drop Plane" }
+  ]
+}

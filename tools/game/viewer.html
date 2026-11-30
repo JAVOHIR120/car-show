@@ -1,0 +1,95 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Model check</title>
+    <style>
+      html, body { margin: 0; background: #222; color: #ddd; font: 13px system-ui; }
+      #log { position: fixed; left: 8px; top: 8px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="log"></div>
+    <script type="module">
+      // Dev tool: a downloaded model beside a 1.8 m figure and a car, from four sides, saved to
+      // _snaps/model_<id>.png, so its real size and its facing can be judged before it is placed.
+      //   /tools/game/viewer.html?id=container_ship&scale=3.2
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+      const q = new URLSearchParams(location.search);
+      const id = q.get('id');
+      const scale = Number(q.get('scale') ?? 1);
+      const W = 960;
+      const H = 540;
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(W, H);
+      renderer.toneMapping = THREE.AgXToneMapping;
+      document.body.append(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#8a96a3');
+      const pm = new THREE.PMREMGenerator(renderer);
+      scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+      sun.position.set(30, 50, 20);
+      scene.add(sun);
+      // ground with a 1 m / 10 m grid
+      const grid = new THREE.GridHelper(400, 400, '#444', '#666');
+      grid.material.transparent = true;
+      grid.material.opacity = 0.35;
+      scene.add(grid);
+      const grid10 = new THREE.GridHelper(400, 40, '#222', '#222');
+      scene.add(grid10);
+      // a 1.8 m figure (red) and a car (blue), 4.6 x 1.45 x 1.85
+      const man = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.3), new THREE.MeshStandardMaterial({ color: '#d03020' }));
+      const car = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.45, 1.85), new THREE.MeshStandardMaterial({ color: '#2050d0' }));
+      scene.add(man, car);
+
+      const log = (s) => (document.getElementById('log').textContent += s + '\n');
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      const g = await loader.loadAsync(`/${q.get('dir') ?? 'assets-src/game/web'}/${id}.glb`);
+      const m = g.scene;
+      m.scale.setScalar(scale);
+      m.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(m);
+      // stand it on the ground, centred
+      const c = box.getCenter(new THREE.Vector3());
+      m.position.set(-c.x, -box.min.y, -c.z);
+      m.updateMatrixWorld(true);
+      box.setFromObject(m);
+      scene.add(m);
+      const size = box.getSize(new THREE.Vector3());
+      log(`${id} x${scale}: ${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)} m (x, y, z)`);
+      man.position.set(box.max.x + 2, 0.9, 0);
+      car.position.set(box.max.x + 6, 0.725, 0);
+
+      const r = Math.max(size.x, size.y, size.z);
+      const cam = new THREE.PerspectiveCamera(35, W / H, 0.1, 5000);
+      const views = [
+        ['+Z (front?)', [0, size.y * 0.5, size.z / 2 + r * 1.6]],
+        ['+X', [size.x / 2 + r * 1.6, size.y * 0.5, 0]],
+        ['-Z', [0, size.y * 0.5, -size.z / 2 - r * 1.6]],
+        ['3/4 above', [r * 1.1, r * 0.9, r * 1.1]],
+      ];
+      const out = document.createElement('canvas');
+      out.width = W * 2;
+      out.height = H * 2;
+      const o = out.getContext('2d');
+      views.forEach(([name, p], i) => {
+        cam.position.set(...p);
+        cam.lookAt(0, size.y * 0.4, 0);
+        renderer.render(scene, cam);
+        o.drawImage(renderer.domElement, (i % 2) * W, Math.floor(i / 2) * H);
+        o.fillStyle = '#fff';
+        o.font = '22px system-ui';
+        o.fillText(`${id} x${scale}  ${name}  ${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)} m`, (i % 2) * W + 12, Math.floor(i / 2) * H + 30);
+      });
+      const blob = await new Promise((res) => out.toBlob(res, 'image/png'));
+      await fetch(`/__snap?name=model_${id}`, { method: 'POST', body: blob });
+      window.__done = true;
+      log('saved');
+    </script>
+  </body>
+</html>

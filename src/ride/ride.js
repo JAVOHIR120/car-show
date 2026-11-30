@@ -190,15 +190,16 @@ export class Ride {
     scene.backgroundBlurriness = 0;
     // the sky a little below the light it gives: the deep blue of a clear Samarkand day (at full
     // strength the film curve washed it pale)
-    scene.backgroundIntensity = 0.78;
+    scene.backgroundIntensity = this.look?.background ?? 0.78;
     scene.environment = city.sky.environment;
-    scene.environmentIntensity = 1;
+    scene.environmentIntensity = this.look?.environment ?? 1;
     scene.fog = city.fog;
     // AgX: highlights roll off like film; the show floor keeps its neutral curve for the paint
     renderer.toneMapping = AgXToneMapping;
-    renderer.toneMappingExposure = EXPOSURE;
-    if (!stage.gpuWeak && stage.quality === 'high') {
-      this.post ??= createPost(renderer, scene, camera);
+    renderer.toneMappingExposure = this.look?.exposure ?? EXPOSURE;
+    // (a world with its own graphics settings, the race, sets its finishing passes itself)
+    if (this.ownPost !== false && !stage.gpuWeak && stage.quality === 'high') {
+      this.post ??= createPost(renderer, scene, camera, this.postLook);
       stage.post = this.post;
     }
     renderer.shadowMap.autoUpdate = true;

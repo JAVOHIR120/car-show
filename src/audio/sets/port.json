@@ -1,0 +1,22 @@
+{
+  "port_night": {
+    "file": "port_night.mp3",
+    "loopStart": 0.1,
+    "loopEnd": 60.1
+  },
+  "terminal_distant": {
+    "file": "terminal_distant.mp3",
+    "loopStart": 0.1,
+    "loopEnd": 60.1
+  },
+  "dock_loading": {
+    "file": "dock_loading.mp3",
+    "loopStart": 0.1,
+    "loopEnd": 45.1
+  },
+  "water_lapping": {
+    "file": "water_lapping.mp3",
+    "loopStart": 0.1,
+    "loopEnd": 30.1
+  }
+}

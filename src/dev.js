@@ -782,6 +782,31 @@ export function installDevTools(app) {
         r.input.handbrake = part.hand ?? 0;
         const n = Math.round((part.for ?? 1) / dt);
         for (let i = 0; i < n; i++) {
+          if (part.line && r.track) {
+            // a test driver on a race track: the racing line, 12 m plus a little more with speed
+            // ahead, and a speed the bends ahead allow
+            const t = r.track;
+            const c = t.centre;
+            const near = t.nearest(v.x, v.z, r.race?.index ?? -1);
+            const kmh = sim.speed * 3.6;
+            const ahead = Math.round(10 + sim.speed * 0.45);
+            const j = (near.i + ahead) % c.count;
+            const tx = c.x[j] + c.nx[j] * t.line[j];
+            const tz = c.z[j] + c.nz[j] * t.line[j];
+            const want = Math.atan2(tx - v.x, tz - v.z) - v.heading;
+            const ang = Math.atan2(Math.sin(want), Math.cos(want));
+            r.input.steer = Math.max(-1, Math.min(1, ang * 3.2));
+            let vmax = part.kmh ?? 400;
+            for (let k = 0; k < 160; k += 4) {
+              const q = (near.i + k) % c.count;
+              const bend = Math.max(1e-4, Math.abs(c.curv[q]));
+              // the speed at that bend, and the room to brake down to it from here
+              const vb = Math.sqrt((part.grip ?? 8.5) / bend);
+              vmax = Math.min(vmax, Math.sqrt(vb * vb + 2 * 7 * k) * 3.6);
+            }
+            r.input.gas = kmh < vmax - 4 ? 1 : kmh < vmax ? 0.4 : 0;
+            r.input.brake = kmh > vmax + 6 ? Math.min(1, (kmh - vmax) / 25) : 0;
+          }
           if (part.auto && r.route) {
             // a test driver: follows the satnav's route 12 m ahead, at town speed, slower in bends
             const route = r.route;

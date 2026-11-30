@@ -137,3 +137,44 @@ cropped to the block each one stands in, shown without added light.
 - Tree leaves: the leaf photographs of "Tree Small 02".
 
 All from https://polyhaven.com, CC0; resized and recompressed to WebP.
+
+## The race: Port Nocturne
+
+### Models (Sketchfab, CC BY 4.0)
+
+| On the track | Model | Source |
+|---|---|---|
+| The ship at the quay | "Container Ship" by RM02 | https://sketchfab.com/3d-models/aaa41cca946b4a08bc08cf692b7757be |
+| Quay cranes | "Port crane «Sokol»" by Vitaliy Kovalchuk (Domender) | https://sketchfab.com/3d-models/4964eaa7634e47c9bac4c2a74fa91c20 |
+| Sawtooth brick warehouses | "Warehouses" by 99.Miles | https://sketchfab.com/3d-models/e6e105d35b3f486292c42ffa52f363c0 |
+| Brick works with the arched gate | "Modular industrial building" by Niko_Forest1889 (adiko1889) | https://sketchfab.com/3d-models/4bb58f7548c7464ebdf41a51958f712a |
+| Brick offices (by the grid, in the hairpin) | "industrial building" by spicybamer | https://sketchfab.com/3d-models/770acf6b0da74af397f748d95141f8be |
+| Concrete garages | "Small Warehouse" by Wardster (WardsterSAW) | https://sketchfab.com/3d-models/c7f4c017c20943cb9e9e559822a5c402 |
+| Tank farm | "Large Industrial Storage Tanks" by Duane's Mind (duanesmind) | https://sketchfab.com/3d-models/bd3ac97071104b64bc388a155b64f79e |
+| Trucks at the warehouses | "DAV Container Truck – Realistic Model" by jairobman | https://sketchfab.com/3d-models/94e20c1da2ed48a895a8dc4d8c86cfd9 |
+| Yard gantries | "Crane Harbour" by jhervianto | https://sketchfab.com/3d-models/ae2b1da54f6a4e28ba5f7daa1c6dc5b8 |
+| Tugs | "Rastar 3200 tugboat" by Brout (davidbroutian) | https://sketchfab.com/3d-models/1bbadbe4ab0a4b2599cd3f450942e6fe |
+| Floodlight trailers | "Light Tower" by krambulini | https://sketchfab.com/3d-models/9addea6a4129438b83a1fc3ed4a784ec |
+| Road lights | "Street Light Pole – Low Poly / Game Ready – Free" by marcosnegrao | https://sketchfab.com/3d-models/df766545c1af4184b7f0291147b21b5d |
+| Floodlight masts | "Stadium Light" by thundermind | https://sketchfab.com/3d-models/425625d154084a29a194dd2b0bb52fd5 |
+
+All licensed under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Changes made: parts that share a material joined, some simplified, textures resized and recompressed
+to WebP (`tools/game/opt-model.mjs`, settings in `tools/game/models.json`), a crane's own patch of
+ground and a roof billboard left out, scaled to real size and placed.
+
+### Surfaces (Poly Haven, CC0)
+
+"Asphalt Track", "Concrete Floor Worn 001", "Container Side" (relief only), from https://polyhaven.com,
+CC0; resized and recompressed to WebP.
+
+### Sound around the track (Sonniss #GameAudioGDC, royalty-free)
+
+- A port at night, cranes unloading cargo, crickets behind: Alexander Kopeikin, "St Petersburg" (2016 bundle).
+- A container terminal in the distance: Tone Glow Libraries, "Inland Port" (2019 bundle).
+- A cargo ship being loaded, trucks and cranes: West Wolf, "Dock Ambiences and SFX" (2017 bundle).
+- Water lapping against a harbour wall and a hull: Ivo Vicic, "Northern Mediterranean soundscapes - Adriatic sea" (2023 bundle).
+
+Royalty-free, commercial use allowed, no attribution required (https://sonniss.com/gameaudiogdc).
+Changes made: the steadiest stretch of each take cut into a seamless loop and levelled
+(`tools/audio/port-ambience.mjs`).

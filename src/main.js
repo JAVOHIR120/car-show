@@ -64,7 +64,8 @@ class App {
         this.ride.showTelemetry = !this.ride.showTelemetry;
         if (!this.ride.showTelemetry) this.hud.ride.telemetry(null);
       },
-      onEscape: () => this.ride?.active && this.ride.closeMap?.(),
+      onEscape: () => this.ride?.active && (this.ride.mapView?.open ? this.ride.closeMap() : this.ride.toggleSettings?.()),
+      onSettings: () => this.ride?.active && this.ride.toggleSettings?.(),
       onGearbox: () => {
         if (!this.ride?.active) return;
         this.ride.manual = !this.ride.manual;
@@ -104,7 +105,8 @@ class App {
     setProgress(1, 'Tayyor');
     $('loader').classList.add('is-hidden');
     $('ui').classList.add('is-ready');
-    if (new URLSearchParams(location.search).get('ride') === '1') this.toggleRide();
+    const q = new URLSearchParams(location.search);
+    if (q.get('race') || q.get('ride') === '1') this.toggleRide();
   }
 
   /** Out to the street, or back to the hall. The city loads the first time. */
@@ -115,6 +117,7 @@ class App {
       this.ride.exit();
       this.hud.setMode('show');
       url.searchParams.delete('ride');
+      url.searchParams.delete('race');
       window.history.replaceState(null, '', url);
       this.applyInsets();
       this.setView(this.view);
@@ -124,21 +127,23 @@ class App {
     const loader = $('loader');
     const pressed = performance.now();
     loader.classList.remove('is-hidden');
-    setProgress(0.04, 'Samarqand yuklanmoqda…');
+    setProgress(0.04, 'Trassa yuklanmoqda…');
     try {
-      const { Ride } = await import('./ride/ride.js');
-      this.ride ??= new Ride(this);
+      // the game: a race track (the street ride of Samarkand is kept in src/ride for its parts)
+      const { Race } = await import('./game/race.js');
+      this.ride ??= new Race(this, new URLSearchParams(location.search).get('race') || 'port');
       await this.ride.load((f) => setProgress(0.04 + 0.94 * f));
       this.ride.enter(this.hud.mapCanvas);
       this.hud.setMode('ride');
       this.hud.setDrift(this.ride.drift);
-      url.searchParams.set('ride', '1');
+      url.searchParams.delete('ride');
+      url.searchParams.set('race', this.ride.trackId ?? 'port');
       window.history.replaceState(null, '', url);
       this.stage.setInsets(this.hud.insets());
       setProgress(1, 'Tayyor');
     } catch (err) {
       console.error(err);
-      this.hud.toast('Shaharni yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+      this.hud.toast('Trassani yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
     } finally {
       loader.classList.add('is-hidden');
       this.busy = false;

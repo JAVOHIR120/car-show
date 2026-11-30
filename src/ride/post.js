@@ -63,8 +63,11 @@ const Grade = {
  * @param {import('three').WebGLRenderer} renderer
  * @param {import('three').Scene} scene
  * @param {import('three').Camera} camera
+ * @param {{bloom?: {strength:number, radius:number, threshold:number}, grade?: object, ao?: boolean}} [o]
+ *        a world's own finish (the race tracks at dusk glow more and are graded cooler than the
+ *        city by day); `ao: false` leaves out the ambient occlusion (the costliest pass)
  */
-export function createPost(renderer, scene, camera) {
+export function createPost(renderer, scene, camera, o = {}) {
   const size = renderer.getDrawingBufferSize(new Vector2());
   let w = size.x;
   let h = size.y;
@@ -78,10 +81,17 @@ export function createPost(renderer, scene, camera) {
   // radius in metres: a wall darkens the ground for a metre or two, a kerb for a hand
   const ao = new GTAOPass(scene, camera, w, h, { depthTexture: target.depthTexture }, { radius: 2.2, distanceExponent: 1.4, thickness: 3, scale: 1.6, samples: 12, distanceFallOff: 1 });
   ao.blendIntensity = 1;
-  const glow = new UnrealBloomPass(new Vector2(w / 2, h / 2), 0.1, 0.5, 1.5);
+  const b = o.bloom ?? { strength: 0.1, radius: 0.5, threshold: 1.5 };
+  const glow = new UnrealBloomPass(new Vector2(w / 2, h / 2), b.strength, b.radius, b.threshold);
   const grade = new ShaderPass(Grade);
+  for (const [k, v] of Object.entries(o.grade ?? {})) {
+    const u = grade.uniforms[k];
+    if (u?.value?.set && Array.isArray(v)) u.value.set(...v);
+    else if (u) u.value = v;
+  }
   const output = new OutputPass();
-  for (const pass of [scenePass, ao, glow, grade, output]) composer.addPass(pass);
+  const useAo = o.ao !== false;
+  for (const pass of useAo ? [scenePass, ao, glow, grade, output] : [scenePass, glow, grade, output]) composer.addPass(pass);
   const now = new Vector2();
 
   return {
@@ -97,8 +107,10 @@ export function createPost(renderer, scene, camera) {
       }
       // the scene is drawn into whichever buffer is the read buffer this frame: its depth
       const depth = composer.readBuffer.depthTexture;
-      ao.gtaoMaterial.uniforms.tDepth.value = depth;
-      ao.pdMaterial.uniforms.tDepth.value = depth;
+      if (useAo) {
+        ao.gtaoMaterial.uniforms.tDepth.value = depth;
+        ao.pdMaterial.uniforms.tDepth.value = depth;
+      }
       grade.uniforms.seed.value = (grade.uniforms.seed.value + 0.618) % 16;
       grade.uniforms.tDepth.value = depth;
       composer.render();
