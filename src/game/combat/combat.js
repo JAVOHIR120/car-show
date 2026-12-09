@@ -8,6 +8,7 @@ import { assetUrl, withRetry } from '../../assetUrl.js';
 import { Effects } from './effects.js';
 import { CombatSounds } from './sfx.js';
 import { FIELD, Rival, RivalGarage } from './rivals.js';
+import { carById } from '../../cars.js';
 import { ARSENAL, Weapons } from './weapons.js';
 import { CombatHud } from './hud.js';
 
@@ -35,7 +36,7 @@ class PlayerCar {
   constructor(race) {
     this.race = race;
     this.isPlayer = true;
-    this.name = 'SIZ';
+    this.name = 'YOU';
     this.mass = 1600;
     this.reset();
   }
@@ -119,6 +120,8 @@ export class Combat {
     this.lights = [];
     this.loaded = false;
     this.engines = [];
+    // what this race has: a field of rivals, the weapon pods (the event sets them, race.js)
+    this.rules = { rivals: true, weapons: true };
   }
 
   get cars() {
@@ -237,21 +240,28 @@ export class Combat {
     const n = c.count;
     this.weapons.clear();
     this.player.reset();
-    this.finished = [];
+    this.player.finishTime = null;
+    const rules = this.rules;
+    this._cars = rules.rivals ? [this.player, ...this.rivals] : [this.player];
     // the grid round the player's slot
     const mine = this.race.playerSlot ?? 0;
     const free = t.slots.map((s, k) => k).filter((k) => k !== mine);
     this.rivals.forEach((r, k) => {
       const slot = t.slots[free[k]];
       r.reset();
+      r.lapsDone = 0;
+      r.lapStart = 0;
+      r.lapTimes = [];
+      r.finishTime = null;
       const wrapd = ((slot.i - t.startI + n / 2) % n + n) % n - n / 2;
       r.place(slot.x, slot.z, slot.heading, slot.i, wrapd);
-      r.root.visible = true;
+      r.root.visible = rules.rivals;
     });
-    for (const p of this.pods) this._podOn(p, true);
+    for (const p of this.pods) this._podOn(p, rules.weapons);
     this.paused = false;
-    for (const e of this.engines) e.out.gain.value = 0.42;
+    for (const e of this.engines) e.out.gain.value = rules.rivals ? 0.42 : 0;
     this.hud?.show(true);
+    this.hud?.rules(rules);
     this.hud?.weapons(this.player.weapons);
   }
 
@@ -305,29 +315,89 @@ export class Combat {
     this._screen();
   }
 
+  /** The rivals in this race (none in a time attack). */
+  get field() {
+    return this.rules.rivals ? this.rivals : [];
+  }
+
   /** One step of the fight's world. */
   _step(dt, go, cam) {
     // the gap between the leader of the rivals and the player: a gentle band, never a leash
     const pp = this.player.progress;
-    for (const r of this.rivals) {
+    const field = this.field;
+    const pods = this.rules.weapons ? this.pods : null;
+    for (const r of field) {
       const gap = (r.progress - pp) * this.track.centre.step;
       const band = gap > 150 ? 0.94 : gap < -150 ? 1.05 : 1;
-      r.drive(dt, { cars: this._cars, go, band, pods: this.pods });
+      r.drive(dt, { cars: this._cars, go, band, pods });
     }
+    this._laps(field);
     this._contacts(dt);
     this._states(dt);
     this._wallDamage(dt);
     this._pickups(dt);
-    for (const r of this.rivals) this._ai(r, dt);
+    for (const r of field) this._ai(r, dt);
     this.weapons.update(dt);
     this._wrecks(dt);
-    for (const r of this.rivals) r.pose(dt);
+    for (const r of field) r.pose(dt);
     this._poseAir(this.player, dt);
-    for (const r of this.rivals) this._poseAir(r, dt);
+    for (const r of field) this._poseAir(r, dt);
     this._podsTurn(dt);
     this._flashes(dt);
     this._wreckCamera(dt, cam);
     this.fx.update(dt, cam);
+  }
+
+  /** Each rival's laps as it crosses the line: its lap times and, after the last, its finish. */
+  _laps(field) {
+    const race = this.race.race;
+    if (!race || !(race.state === 'go' || race.state === 'finished')) return;
+    const n = this.track.centre.count;
+    for (const r of field) {
+      const done = Math.floor(r.progress / n);
+      if (done <= r.lapsDone || r.progress <= 0) continue;
+      r.lapTimes.push(race.time - r.lapStart);
+      r.lapStart = race.time;
+      r.lapsDone = done;
+      if (done >= this.race.laps && r.finishTime == null) r.finishTime = race.time;
+    }
+  }
+
+  /** The player is home (the race's own clock, to the thousandth). */
+  playerFinished(total) {
+    this.player.finishTime = total;
+  }
+
+  /**
+   * The order at `now`: finishers by their times, the others by the time they are on course for
+   * (their average speed so far over what they have left), marked as estimated.
+   */
+  standings(now, laps) {
+    const c = this.track.centre;
+    const goal = laps * c.count;
+    const rows = this._cars.map((car) => {
+      let time = car.finishTime;
+      let projected = false;
+      if (time == null) {
+        const left = Math.max(0, goal - car.progress) * c.step;
+        const v = Math.max(8, (Math.max(car.progress, 1) * c.step) / Math.max(now, 1));
+        time = now + left / v;
+        projected = true;
+      }
+      const laps_ = car.isPlayer ? this.race.race?.lapTimes : car.lapTimes;
+      const model = car.isPlayer ? this.race.app.config : carById(car.spec.car);
+      return {
+        name: car.isPlayer ? 'YOU' : car.name,
+        car: `${model.make} ${model.name}`,
+        isPlayer: !!car.isPlayer,
+        time,
+        projected,
+        bestLap: laps_?.length ? Math.min(...laps_) : NaN,
+      };
+    });
+    rows.sort((a, b) => a.time - b.time);
+    rows.forEach((r, i) => (r.place = i + 1));
+    return rows;
   }
 
   // --- cars against cars ---------------------------------------------------------------------------
@@ -481,11 +551,11 @@ export class Combat {
     this.sfx.play('glass', car.x, 0.8, car.z, { gain: 0.7, near: 8, at: 0.1 });
     car.wreck.fire = this.sfx.loop('fire_loop', car.x, 0.8, car.z, { gain: 0.6, near: 6 });
     car.wreck.burn = this.fx.burn(() => (car.wreck ? { x: car.x, y: (car.air?.y ?? 0) * 0.5, z: car.z } : null), 2.6);
-    const who = car.isPlayer ? 'SIZ' : car.name;
-    const by = from && from !== car ? (from.isPlayer ? 'SIZ' : from.name) : null;
-    this.hud.feed(by ? `<em style="color:${ARSENAL[kind]?.color ?? '#ffb070'}">${by}</em> → ${who} <em>HALOKAT</em>` : `${who} <em>HALOKAT</em>`);
-    if (car.isPlayer) this.race.app.hud.ride.banner('HALOKAT', 1800, 'warn', 'trassaga qaytmoqdasiz…');
-    if (from?.isPlayer && car !== from) this.hud.marker('HALOKAT!', '#ff7a3a');
+    const who = car.isPlayer ? 'YOU' : car.name;
+    const by = from && from !== car ? (from.isPlayer ? 'YOU' : from.name) : null;
+    this.hud.feed(by ? `<em style="color:${ARSENAL[kind]?.color ?? '#ffb070'}">${by}</em> → ${who} <em>WRECKED</em>` : `${who} <em>WRECKED</em>`);
+    if (car.isPlayer) this.race.app.hud.ride.banner('WRECKED', 1800, 'warn', 'back on the track in a moment…');
+    if (from?.isPlayer && car !== from) this.hud.marker('WRECKED!', '#ff7a3a');
   }
 
   _wrecks(dt) {
@@ -760,6 +830,7 @@ export class Combat {
   // --- pods ----------------------------------------------------------------------------------------
 
   _podsTurn(dt) {
+    if (!this.rules.weapons) return;
     this._podClock = (this._podClock ?? 0) + dt;
     for (const p of this.pods) {
       if (!p.active) {
@@ -775,6 +846,7 @@ export class Combat {
   }
 
   _pickups() {
+    if (!this.rules.weapons) return;
     for (const p of this.pods) {
       if (!p.active) continue;
       for (const car of this._cars) {
@@ -803,7 +875,7 @@ export class Combat {
   playerFire(back) {
     const car = this.player;
     const state = this.race.race?.state;
-    if (!this.loaded || car.wreck || !(state === 'go' || state === 'finished')) return;
+    if (!this.loaded || !this.rules.weapons || this.race.paused || car.wreck || !(state === 'go' || state === 'finished')) return;
     const id = car.weapons[0];
     if (!id) return;
     car.weapons = [car.weapons[1], null];
@@ -845,7 +917,7 @@ export class Combat {
 
   /** The rivals' hands: what to fire, when, at whom. */
   _ai(r, dt) {
-    if (r.wreck || !(this.race.race?.state === 'go' || this.race.race?.state === 'finished')) return;
+    if (!this.rules.weapons || r.wreck || !(this.race.race?.state === 'go' || this.race.race?.state === 'finished')) return;
     r.think -= dt;
     if (r.think > 0) return;
     r.think = rand(0.25, 0.55);
@@ -962,12 +1034,18 @@ export class Combat {
       while (g < bands.length - 2 && v > bands[g + 1]) g++;
       const f = Math.min(1, (v - bands[g]) / (bands[g + 1] - bands[g]));
       const rpm = r.wreck ? 900 : 2800 + 4000 * f;
-      const hi = Math.min(1, Math.max(0, (rpm - 4200) / 1800));
       const load = (r.lastA ?? 0) > 0.3 ? 1 : 0.55;
-      e.voices.forEach((voice, k) => {
-        const share = k === 0 ? 1 - hi : hi;
-        voice.g.gain.setTargetAtTime(share * load * (r.wreck ? 0 : 1), now, 0.05);
-        voice.src.playbackRate.setTargetAtTime(Math.max(0.55, Math.min(1.7, rpm / voice.rpm)), now, 0.04);
+      // Four real loops across the band: each plays within about 12 % of its recorded speed (two
+      // loops stretched over the band had pitched the engines to 0.75x and 1.4x, a smeared
+      // drone). Neighbours cross-fade at equal power, like the player's engine.
+      const vs = e.voices;
+      let i = 0;
+      while (i < vs.length - 2 && rpm >= vs[i + 1].rpm) i++;
+      const x = Math.min(1, Math.max(0, (rpm - vs[i].rpm) / (vs[i + 1].rpm - vs[i].rpm)));
+      vs.forEach((voice, k) => {
+        const w = k === i ? Math.cos((x * Math.PI) / 2) : k === i + 1 ? Math.sin((x * Math.PI) / 2) : 0;
+        voice.g.gain.setTargetAtTime(w * load * (r.wreck ? 0 : 1), now, 0.05);
+        voice.src.playbackRate.setTargetAtTime(Math.max(0.7, Math.min(1.3, rpm / voice.rpm)), now, 0.04);
       });
       if (e.pan.positionX) {
         e.pan.positionX.value = r.x;
@@ -982,7 +1060,8 @@ export class Combat {
   _screen() {
     const p = this.player;
     const all = this._cars;
-    const place = 1 + all.filter((o) => o !== p && o.progress > p.progress).length;
+    // once home, the place is the finishing order (nobody can pass a car that has stopped racing)
+    const place = p.finishTime != null ? 1 + all.filter((o) => o !== p && o.finishTime != null && o.finishTime < p.finishTime).length : 1 + all.filter((o) => o !== p && o.progress > p.progress).length;
     this.place = place;
     this.hud.position(place, all.length);
     this.hud.health(p.health, p.shield, p.mirror);
@@ -998,9 +1077,9 @@ export class Combat {
     if (!from || !target || from === target) return;
     if (!from.isPlayer && !target.isPlayer) return; // the feed is about the player's fights
     const col = ARSENAL[kind]?.color ?? '#ffd27a';
-    const a = from.isPlayer ? 'SIZ' : from.name;
-    const b = target.isPlayer ? 'SIZ' : target.name;
-    const what = blocked === 'qalqon' ? 'QALQON to‘sdi' : blocked === 'kozgu' ? 'KO‘ZGU qaytardi' : ARSENAL[kind]?.name ?? kind.toUpperCase();
+    const a = from.isPlayer ? 'YOU' : from.name;
+    const b = target.isPlayer ? 'YOU' : target.name;
+    const what = blocked === 'qalqon' ? `${ARSENAL.qalqon.name} BLOCKED` : blocked === 'kozgu' ? `${ARSENAL.kozgu.name} RETURNED` : ARSENAL[kind]?.name ?? kind.toUpperCase();
     this.hud.feed(`${a} <em style="color:${col}">${what}</em> ${b}`);
   }
 

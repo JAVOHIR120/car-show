@@ -3,6 +3,9 @@ import { CARS, SHOTS, SHOT_ORDER } from './cars.js';
 import { Drivetrain } from './sim/drivetrain.js';
 import { EngineAudio, loadSoundSet } from './audio/engineAudio.js';
 import { Hud } from './ui/hud.js';
+import { FrontEnd } from './ui/frontend.js';
+import { Graphics } from './game/graphics.js';
+import { eventById, TRACK_INFO } from './game/events.js';
 import { assetUrl } from './assetUrl.js';
 
 // Sound set manifests are produced by tools/audio/build.mjs.
@@ -11,6 +14,17 @@ const soundSet = (id) => SOUND_SETS[`./audio/sets/${id}.json`];
 
 const $ = (id) => document.getElementById(id);
 const SIM_STEP = 1 / 120;
+
+/** One of these on the loading screen of a race. */
+const TIPS = [
+  'A rocket aimed at you shows its distance at the top of the screen. Fire one back with Z to knock it out of the air.',
+  'A mine dropped behind you with Z waits half a second, then takes the first car that comes close.',
+  'Hold a Mirror when a rocket closes in: the first hit goes back to whoever sent it.',
+  'Weapon pods come back four and a half seconds after someone takes them. Two slots: swap with V.',
+  'Wrecked? You are back on the track in two and a half seconds, and nothing can touch you for two more.',
+  'The quay straight is the place for a boost. Brake early for the hairpin round the warehouse.',
+  'Clipping the walls costs health. A clean line keeps you in the fight longer.',
+];
 const approach = (x, target, rate, dt) => x + (target - x) * (1 - Math.exp(-rate * dt));
 
 function setProgress(fraction, text) {
@@ -55,7 +69,7 @@ class App {
       onRewind: () => {
         if (!this.ride?.active) return;
         const back = this.ride.rewind();
-        this.hud.toast(back ? `Orqaga o‘rash · ${back.toFixed(1)} s` : 'Yo‘lga qaytarildi');
+        this.hud.toast(back ? `Rewind · ${back.toFixed(1)} s` : 'Back on the road');
       },
       onLook: (dir) => this.ride?.active && this.ride.look(dir),
       onMap: () => this.ride?.active && this.ride.toggleMap?.(),
@@ -69,18 +83,18 @@ class App {
       onGearbox: () => {
         if (!this.ride?.active) return;
         this.ride.manual = !this.ride.manual;
-        this.hud.toast(this.ride.manual ? 'Mexanik uzatma: E yuqoriga, Q pastga' : 'Avtomat uzatma');
+        this.hud.toast(this.ride.manual ? 'Manual gears: E up, Q down' : 'Automatic gears');
       },
       onRide: () => this.toggleRide(),
       onSteer: (v) => this.ride && (this.ride.input.steer = v),
-      onCamera: () => this.ride?.active && this.hud.toast(`Kamera: ${this.ride.nextView()}`),
+      onCamera: () => this.ride?.active && this.hud.toast(`Camera: ${this.ride.nextView()}`),
       onReset: () => this.ride?.active && this.ride.reset(),
       onHandbrake: (v) => this.ride && (this.ride.input.handbrake = v),
       onDrift: () => {
         if (!this.ride?.active) return;
         const on = this.ride.toggleDrift();
         this.hud.setDrift(on);
-        this.hud.toast(on ? 'Drift rejimi: yoqildi · Space qo‘l tormozi, gaz va rul bilan sirpaning' : 'Drift rejimi: o‘chirildi');
+        this.hud.toast(on ? 'Drift mode on · Space for the handbrake, then hold the slide with throttle and steering' : 'Drift mode off');
       },
       onHorn: (on) => this.horn(on),
       onView: (name) => this.setView(name),
@@ -96,17 +110,57 @@ class App {
   }
 
   async init() {
-    setProgress(0.06, 'Ko‘rgazma zali yuklanmoqda…');
+    setProgress(0.06, 'Opening the garage…');
     await this.stage.init(() => setProgress(0.3));
-    const wanted = new URLSearchParams(location.search).get('car');
+    const q = new URLSearchParams(location.search);
+    const wanted = q.get('car');
     const start = Math.max(0, CARS.findIndex((c) => c.id === wanted));
     await this.loadCar(start, true);
+    this.graphics ??= new Graphics(this.stage);
+    try {
+      const v = Number(localStorage.getItem('audio:volume'));
+      if (localStorage.getItem('audio:volume') !== null && Number.isFinite(v)) this.audio.setVolume(v);
+    } catch {
+      /* private mode */
+    }
     this.stage.start();
-    setProgress(1, 'Tayyor');
+    setProgress(1, 'Ready');
     $('loader').classList.add('is-hidden');
     $('ui').classList.add('is-ready');
-    const q = new URLSearchParams(location.search);
-    if (q.get('race') || q.get('ride') === '1') this.toggleRide();
+    // The game: the intro, then the menus. `?race=<track>` goes straight to a race (tests);
+    // `?show=1` keeps the old show floor with its own interface.
+    if (q.get('race') || q.get('ride') === '1') {
+      $('ui').classList.add('is-game');
+      this.event = eventById(q.get('event') ?? 'port-combat');
+      this.toggleRide();
+    } else if (q.get('show') !== '1') {
+      this.frontend = new FrontEnd(this);
+      this.frontend.boot();
+    }
+  }
+
+  /** From the menus: load the event's track, put the car on the grid, start the engine. */
+  async startRace(ev) {
+    if (this.busy || !this.car || this.ride?.active) return;
+    this.event = ev;
+    const loader = $('loader');
+    loader.classList.add('is-race');
+    $('loader-mark').textContent = 'NEXT RACE';
+    $('loader-title').textContent = TRACK_INFO[ev.track]?.name ?? '';
+    $('loader-sub').textContent = `${ev.kind} · ${ev.tags.join(' · ')}`;
+    $('loader-tip').innerHTML = `<b>TIP</b>${TIPS[Math.floor(Math.random() * TIPS.length)]}`;
+    await this.toggleRide();
+    loader.classList.remove('is-race');
+    $('loader-mark').textContent = 'CAR SHOW';
+    if (this.ride?.active) {
+      if (this.sim?.state === 'off') this.toggleEngine();
+      this.frontend?.raceStarted();
+    }
+  }
+
+  /** From the pause menu or the results: back to the garage floor. */
+  async leaveRace() {
+    if (this.ride?.active) await this.toggleRide();
   }
 
   /** Out to the street, or back to the hall. The city loads the first time. */
@@ -119,20 +173,25 @@ class App {
       url.searchParams.delete('ride');
       url.searchParams.delete('race');
       window.history.replaceState(null, '', url);
-      this.applyInsets();
-      this.setView(this.view);
+      // the menus place the camera and the car themselves
+      if (!this.frontend) {
+        this.applyInsets();
+        this.setView(this.view);
+      }
       return;
     }
     this.busy = true;
     const loader = $('loader');
     const pressed = performance.now();
     loader.classList.remove('is-hidden');
-    setProgress(0.04, 'Trassa yuklanmoqda…');
+    setProgress(0.04, 'Loading the track…');
     try {
       // the game: a race track (the street ride of Samarkand is kept in src/ride for its parts)
       const { Race } = await import('./game/race.js');
-      this.ride ??= new Race(this, new URLSearchParams(location.search).get('race') || 'port');
-      await this.ride.load((f) => setProgress(0.04 + 0.94 * f));
+      this.event ??= eventById('port-combat');
+      this.ride ??= new Race(this, this.event.track);
+      this.ride.event = this.event;
+      await this.ride.load((f) => setProgress(0.04 + 0.94 * f, f < 0.8 ? 'Building the circuit…' : 'Rolling out the field…'));
       this.ride.enter(this.hud.mapCanvas);
       this.hud.setMode('ride');
       this.hud.setDrift(this.ride.drift);
@@ -140,10 +199,10 @@ class App {
       url.searchParams.set('race', this.ride.trackId ?? 'port');
       window.history.replaceState(null, '', url);
       this.stage.setInsets(this.hud.insets());
-      setProgress(1, 'Tayyor');
+      setProgress(1, 'Ready');
     } catch (err) {
       console.error(err);
-      this.hud.toast('Trassani yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+      this.hud.toast('The track could not be loaded. Please try again.');
     } finally {
       loader.classList.add('is-hidden');
       this.busy = false;
@@ -164,7 +223,7 @@ class App {
       if (first) throw err;
       // The old car is still on the platform: keep it and say what happened.
       console.error(err);
-      this.hud.toast('Mashinani yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+      this.hud.toast('The car could not be loaded. Please try again.');
     } finally {
       if (!first) loader.classList.add('is-hidden');
       this.busy = false;
@@ -183,9 +242,10 @@ class App {
         this.sim.spec.stopTime = 0.25;
         this.sim.stop();
       }
+      loader.classList.remove('is-race');
       loader.classList.remove('is-hidden');
     }
-    setProgress(first ? 0.34 : 0.1, `${config.make} ${config.name} yuklanmoqda…`);
+    setProgress(first ? 0.34 : 0.1, `Loading the ${config.make} ${config.name}…`);
 
     let modelPart = 0;
     let soundPart = 0;
@@ -237,7 +297,8 @@ class App {
     const url = new URL(window.location.href);
     url.searchParams.set('car', config.id);
     window.history.replaceState(null, '', url);
-    document.title = `${config.make} ${config.name} · Car Show`;
+    document.title = this.frontend ? 'Car Show · Combat Racing' : `${config.make} ${config.name} · Car Show`;
+    this.paintIndex = 0;
     this.hud.setTach(spec.redline);
     this.hud.setMuted(this.muted);
     this.view = 'hero';
@@ -247,6 +308,11 @@ class App {
   }
 
   applyInsets() {
+    // on the floor the menus place the car (they know their own panels)
+    if (this.frontend && !this.ride?.active) {
+      this.frontend.relayout();
+      return;
+    }
     const cockpit = $('cockpit');
     if (!cockpit) return;
     document.documentElement.style.setProperty('--cockpit-h', `${Math.round(cockpit.getBoundingClientRect().height + 14)}px`);
@@ -291,7 +357,7 @@ class App {
     if (this.ride?.active) this.ride.input.gas = v; // the ride works the pedal itself (reverse, gears)
     else this.throttleTarget = v;
     if (v > 0) {
-      if (this.sim?.state === 'off') this.hud.toast(this.ride?.active ? 'Avval dvigatelni yoqing: Enter' : 'Avval dvigatelni yoqing: START yoki E');
+      if (this.sim?.state === 'off') this.hud.toast(this.ride?.active ? 'Start the engine first: Enter' : 'Start the engine first: E');
       else this.audio.handover(); // ignored while the starter is still cranking
     }
   }
@@ -313,7 +379,7 @@ class App {
     if (this.sim !== sim) return;
     const was = this.ride.manual;
     this.ride.shift(dir);
-    if (!was && this.ride.manual) this.hud.toast('Mexanik uzatma: E yuqoriga, Q pastga · avtomatga qaytish: AT/MT tugmasi');
+    if (!was && this.ride.manual) this.hud.toast('Manual gears: E up, Q down · back to automatic: the AT/MT button');
   }
 
   async horn(on) {
@@ -336,6 +402,7 @@ class App {
   }
 
   setPaint(i) {
+    this.paintIndex = i;
     const p = this.config.paint.options[i];
     this.car.setPaint(p.hex);
     this.hud.setPaint(i, p.name);
@@ -370,7 +437,7 @@ class App {
         this.audio.handover();
         break;
       case 'shift-denied':
-        this.hud.toast('Bu tezlikda pastroq uzatmaga o‘tib bo‘lmaydi');
+        this.hud.toast('Too fast for a lower gear');
         break;
       default:
         break;
@@ -382,6 +449,7 @@ class App {
   frame(dt) {
     const sim = this.sim;
     if (!sim) return { active: false, wheelOmega: 0, rollTorque: 0, accel: 0 };
+    this.frontend?.update(dt);
     const ride = this.ride?.active ? this.ride : null;
     // Fixed sub-steps: the same physics at any frame rate. The big map pauses the drive.
     let remaining = ride?.paused ? 0 : dt;
@@ -443,10 +511,10 @@ function askForComputer() {
     box.innerHTML = `
       <div class="phone-gate__card">
         <svg class="phone-gate__icon" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="9" width="38" height="24" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17 39h14M24 33v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-        <h1 class="phone-gate__title" id="phone-gate-title">Kompyuterda oching</h1>
-        <p class="phone-gate__text">Car Show kompyuter uchun yaratilgan: mashinani klaviatura bilan boshqarasiz, Samarqand ko‘chalari katta ekranda va kompyuter grafikasida to‘liq ko‘rinadi. Iltimos, bu sahifani kompyuterda oching.</p>
-        <button class="phone-gate__copy" type="button" id="phone-gate-copy">Havolani nusxalash</button>
-        <button class="phone-gate__go" type="button" id="phone-gate-go">Baribir telefonda ochish</button>
+        <h1 class="phone-gate__title" id="phone-gate-title">Open it on a computer</h1>
+        <p class="phone-gate__text">Car Show is made for a computer: you drive with the keyboard, and the cars and the circuit need a big screen and a computer's graphics. Please open this page on a computer.</p>
+        <button class="phone-gate__copy" type="button" id="phone-gate-copy">Copy the link</button>
+        <button class="phone-gate__go" type="button" id="phone-gate-go">Open it here anyway</button>
       </div>`;
     document.body.append(box);
     $('loader').classList.add('is-hidden');
@@ -454,7 +522,7 @@ function askForComputer() {
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(location.href);
-        copy.textContent = 'Nusxalandi';
+        copy.textContent = 'Copied';
       } catch {
         copy.textContent = location.href;
       }
@@ -470,7 +538,7 @@ function askForComputer() {
 async function boot() {
   if (isPhone() && new URLSearchParams(location.search).get('phone') !== '1') await askForComputer();
   if (!supportsWebGL()) {
-    $('loader-text').textContent = 'Bu brauzer 3D (WebGL) ni qo‘llamaydi. Chrome, Edge yoki Safari ning yangi versiyasida oching.';
+    $('loader-text').textContent = 'This browser cannot show 3D (WebGL). Please open the game in a recent Chrome, Edge or Safari.';
     return;
   }
   const app = new App();
@@ -483,5 +551,5 @@ async function boot() {
 
 boot().catch((err) => {
   console.error(err);
-  $('loader-text').textContent = 'Yuklashda xatolik yuz berdi. Sahifani yangilab ko‘ring.';
+  $('loader-text').textContent = 'Something went wrong while loading. Please restart the game.';
 });

@@ -13,6 +13,9 @@ import { SettingsPanel } from '../ui/settings.js';
 import { TRACKS } from './tracks/index.js';
 import { Ambience } from '../audio/ambience.js';
 import { Combat } from './combat/combat.js';
+import { readRecord, writeRecord } from './events.js';
+
+const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n % 10] ?? 'TH'}`;
 
 const LAPS = 3;
 const LAMP = 600; // candela of each headlight (see _headlights)
@@ -21,7 +24,7 @@ const PLAYER_SLOT = 4;
 
 /** 83.456 s → "1:23.456" */
 export function lapTime(s) {
-  if (!Number.isFinite(s)) return '–:––.–––';
+  if (!Number.isFinite(s)) return '-:--.---';
   const m = Math.floor(s / 60);
   const r = s - m * 60;
   return `${m}:${r.toFixed(3).padStart(6, '0')}`;
@@ -67,7 +70,8 @@ export class Race extends Ride {
   enter(mapCanvas) {
     super.enter(mapCanvas);
     this._headlights(this.stage.car);
-    this.settings ??= new SettingsPanel(this.app.hud.root, this.graphics);
+    // the game's menus have their own pause and options; the old panel only without them
+    if (!this.app.frontend) this.settings ??= new SettingsPanel(this.app.hud.root, this.graphics);
     this.graphics.attach({ sun: this.track.sun, post: this.def.post });
     // the corner map's credit is the city's (OpenStreetMap); a track is drawn from its own plan
     this._mapCredit = this.app.hud.root.querySelector('#map small');
@@ -108,9 +112,35 @@ export class Race extends Ride {
     }
   }
 
-  /** Esc: the graphics panel. */
+  /** Esc: the pause menu (the game), or the graphics panel (the old show floor). */
   toggleSettings() {
-    this.settings?.toggle();
+    if (this.app.frontend) this.app.frontend.pause();
+    else this.settings?.toggle();
+  }
+
+  /**
+   * The world stops: the car (the app skips its physics while `paused`), the clock, the field and
+   * the weapons, and every sound. Paused on the grid, the lights start again from the first pair.
+   */
+  setPaused(on) {
+    if (this.paused === on) return;
+    this.paused = on;
+    this.app.audio.setSuspended(on);
+    const r = this.race;
+    if (on && r && (r.state === 'grid' || r.state === 'lights')) {
+      clearTimeout(this._lightsTimer);
+      r.state = 'grid';
+      r.armed = false;
+      this.track.startLights.set('off');
+    }
+    if (!on) this.app.hud.ride.banner(null);
+  }
+
+  /** From the pause menu or the results: the grid again. */
+  restart() {
+    clearTimeout(this._resultsTimer);
+    this.setPaused(false);
+    this.start();
   }
 
   /** The graphics settings decide the picture's density (see graphics.js), not the ride's watch. */
@@ -141,6 +171,8 @@ export class Race extends Ride {
   }
 
   exit() {
+    clearTimeout(this._resultsTimer);
+    this.setPaused(false);
     this.graphics.detach();
     this.settings?.close();
     this._lamps?.forEach((l) => (l.removeFromParent(), l.target.removeFromParent(), l.dispose()));
@@ -158,7 +190,12 @@ export class Race extends Ride {
   /** To the grid, the lights, and the race from the top. */
   start() {
     const t = this.track;
-    this.playerSlot = this.combat ? PLAYER_SLOT : 0;
+    const ev = this.event ?? {};
+    this.laps = ev.laps ?? LAPS;
+    if (this.combat) this.combat.rules = { rivals: ev.rivals !== false, weapons: ev.weapons !== false };
+    // alone on the track: from the front of the grid
+    this.playerSlot = this.combat && ev.rivals !== false ? PLAYER_SLOT : 0;
+    clearTimeout(this._resultsTimer);
     const slot = t.slots[this.playerSlot];
     this.app.sim && (this.app.sim.speed = 0);
     this.placeCar(slot.x, slot.z, slot.heading);
@@ -249,6 +286,7 @@ export class Race extends Ride {
    */
   afterCar(dt, real = dt) {
     super.afterCar(dt);
+    if (this.paused) return;
     this.graphics.tick(dt);
     if (this._lampsCar !== this.stage.car) this._headlights(this.stage.car);
     const on = this.app.sim?.state === 'running' || this.app.sim?.state === 'starting' ? 1 : 0;
@@ -278,14 +316,14 @@ export class Race extends Ride {
     const engine = this.app.sim?.state;
     if (r.state === 'grid' && !r.armed) {
       if (engine === 'running') r.arm();
-      else if (engine === 'off') this.app.hud.ride.banner('DVIGATELNI YOQING', 400, '', 'Enter');
+      else if (engine === 'off') this.app.hud.ride.banner('START YOUR ENGINE', 400, '', 'Enter');
     }
     const running = r.state === 'go';
     if (running) r.time += real;
     // the wrong way: going backwards along the track for more than a second
     const speed = this.app.sim?.speed ?? 0;
     r.wrong = d < 0 && speed > 3 && !this.reverse ? r.wrong + dt : Math.max(0, r.wrong - dt * 2);
-    if (r.wrong > 1.2) this.app.hud.ride.banner('TESKARI YO‘NALISH', 300, 'warn');
+    if (r.wrong > 1.2) this.app.hud.ride.banner('WRONG WAY', 300, 'warn');
     if (running) {
       const done = Math.floor(r.progress / n);
       if (done > r.lap && r.progress > 0) {
@@ -306,12 +344,18 @@ export class Race extends Ride {
         if (r.lap >= this.laps) {
           r.state = 'finished';
           const total = r.lapTimes.reduce((a, b) => a + b, 0);
-          const place = this.combat?.place;
-          this.app.hud.ride.banner(place ? `MARRA! ${place}-O‘RIN` : 'MARRA!', 7000, 'finish', `${lapTime(total)} · eng yaxshi aylana ${lapTime(Math.min(...r.lapTimes))} · qayta boshlash: ↻`);
+          r.total = total;
+          const rivals = this.event?.rivals !== false && this.combat;
+          const place = rivals ? this.combat.place : null;
+          this.app.hud.ride.banner(place ? `FINISHED · ${ORD(place)}` : 'FINISHED', 2600, 'finish', `${lapTime(total)} · best lap ${lapTime(Math.min(...r.lapTimes))}`);
+          this.combat?.playerFinished(total);
+          // a moment to see it, then the standings
+          this._resultsTimer = setTimeout(() => this._results(), 2800);
         } else {
-          // the gap to the best lap, as a timing screen shows it: −1.234 or +0.512
-          const sign = delta === null ? '' : `${delta <= 0 ? '−' : '+'}${Math.abs(delta) < 60 ? Math.abs(delta).toFixed(3) : lapTime(Math.abs(delta))}`;
-          this.app.hud.ride.banner(`AYLANA ${r.lap + 1}/${this.laps}`, 2400, wasBest ? 'best' : '', `${lapTime(lt)}${sign ? `  ${sign}` : ''}${wasBest ? ' · ENG YAXSHI' : ''}`);
+          // the gap to the best lap, as a timing screen shows it: -1.234 or +0.512
+          const sign = delta === null ? '' : `${delta <= 0 ? '-' : '+'}${Math.abs(delta) < 60 ? Math.abs(delta).toFixed(3) : lapTime(Math.abs(delta))}`;
+          const last = r.lap + 1 === this.laps;
+          this.app.hud.ride.banner(last ? 'FINAL LAP' : `LAP ${r.lap + 1}/${this.laps}`, 2400, wasBest ? 'best' : '', `${lapTime(lt)}${sign ? `  ${sign}` : ''}${wasBest ? ' · BEST LAP' : ''}`);
         }
       }
     }
@@ -320,8 +364,40 @@ export class Race extends Ride {
       laps: this.laps,
       time: r.state === 'go' ? lapTime(r.time - r.lapStart) : r.state === 'finished' ? lapTime(r.lapTimes.reduce((a, b) => a + b, 0)) : lapTime(0),
       total: lapTime(r.time),
-      best: lapTime(r.best),
-      last: r.lapTimes.length ? lapTime(r.lapTimes[r.lapTimes.length - 1]) : '–',
+      best: Number.isFinite(r.best) ? lapTime(r.best) : '-',
+      last: r.lapTimes.length ? lapTime(r.lapTimes[r.lapTimes.length - 1]) : '-',
+    });
+  }
+
+  /**
+   * The standings once the player is home, for the results screen: the cars already over the line
+   * by their times, the rest by how far they have come, each given the time it is on course for
+   * (its average speed so far over what it has left); the records kept per event and car.
+   */
+  _results() {
+    const r = this.race;
+    const ev = this.event ?? {};
+    if (!r || r.state !== 'finished') return;
+    this.setPaused(true);
+    const rows = this.combat ? this.combat.standings(r.time, this.laps) : [];
+    const me = rows.find((x) => x.isPlayer) ?? { place: 1, time: r.total, isPlayer: true };
+    me.bestLap = Math.min(...r.lapTimes);
+    me.car = `${this.app.config.make} ${this.app.config.name}`;
+    if (!rows.length) rows.push({ ...me, name: 'YOU' });
+    const carId = this.app.config?.id;
+    const was = readRecord(ev.id, carId);
+    const rec = {
+      place: Math.min(me.place, was?.place ?? Infinity),
+      total: Math.min(me.time, was?.total ?? Infinity),
+      lap: Math.min(me.bestLap, was?.lap ?? Infinity),
+    };
+    writeRecord(ev.id, carId, rec);
+    this.app.frontend?.results({
+      event: ev,
+      rows,
+      recordPlace: ev.rivals !== false && (!was || me.place < was.place),
+      recordTime: !was || me.time < was.total,
+      recordLap: !was || me.bestLap < was.lap,
     });
   }
 
@@ -332,10 +408,12 @@ export class Race extends Ride {
 
   /** The street's map has no place on a race track. */
   toggleMap() {
-    this.app.hud.toast('Poyga trassasida xarita yo‘q: yo‘l bitta, oldinga!');
+    this.app.hud.toast('No map on a circuit: one road, keep going!');
   }
 
   _where(force) {
-    if (force) this.app.hud.setWhere(this.def.name, `Qurolli poyga · ${this.laps} aylana · 8 mashina`);
+    if (!force) return;
+    const ev = this.event;
+    this.app.hud.setWhere(this.def.name, ev ? `${ev.kind} · ${this.laps} laps · ${ev.rivals === false ? 'solo' : '8 cars'}` : `${this.laps} laps`);
   }
 }

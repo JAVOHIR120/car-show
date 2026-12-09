@@ -184,7 +184,7 @@ export class Ride {
       contact: env.contact.material.uniforms.uStrength.value,
       blur: stage.blurCopies,
     };
-    for (const o of [env.floor, env.reflection, env.ring, env.key]) if (o) o.visible = false;
+    for (const o of [env.floor, env.reflection, env.ring, env.key, ...(env.extras ?? [])]) if (o) o.visible = false;
     env.contact.material.uniforms.uStrength.value = 0.5; // the sun draws the real shadow here
     scene.add(city.group);
     scene.background = city.sky.background;
@@ -289,7 +289,7 @@ export class Ride {
       stage.blurCopies = s.blur;
       stage.car.setBlurCopies(s.blur);
     }
-    for (const o of [env.floor, env.reflection, env.ring, env.key]) if (o) o.visible = true;
+    for (const o of [env.floor, env.reflection, env.ring, env.key, ...(env.extras ?? [])]) if (o) o.visible = true;
     env.contact.material.uniforms.uStrength.value = s.contact;
     env.contact.position.x = 0;
     env.contact.position.z = 0;
@@ -426,7 +426,7 @@ export class Ride {
     const angle = Math.abs(v._rearSlip(sim?.speed ?? 0)) * 57.3;
     if (s.live && v.bump > 0.35) {
       s.live = false;
-      hud.skill('lost', 'URILISH', 0, 'Drift ochkolari yo‘qoldi');
+      hud.skill('lost', 'CRASH', 0, 'Drift points lost');
       return;
     }
     if (!this.reverse && angle > 12 && kmh > 25) {
@@ -481,10 +481,10 @@ export class Ride {
         const deg = (a) => `${Math.round(a * 57.3)}°`;
         hud.ride.telemetry([
           ['Yon kuch', `${v.lateral.toFixed(2)} g`],
-          ['Bo‘ylama kuch', `${(sim.accel / 9.81).toFixed(2)} g`],
+          ['Long. force', `${(sim.accel / 9.81).toFixed(2)} g`],
           ['Drift burchagi', deg(Math.abs(v._rearSlip(sim.speed)))],
-          ['Buksovka', `${(v.spin * 3.6).toFixed(0)} km/soat`],
-          ['Kuzov og‘ishi', `${(this.stage.car.body.rotation.z * 57.3).toFixed(1)}°`],
+          ['Wheelspin', `${(v.spin * 3.6).toFixed(0)} km/h`],
+          ['Body roll', `${(this.stage.car.body.rotation.z * 57.3).toFixed(1)}°`],
           ['Rul', deg(v.steer)],
           ['Oborot', `${Math.round(sim.rpm)}`],
           ['Rejim', `${this.drift ? 'drift' : 'oddiy'} · ${this.manual ? 'MT' : 'AT'}`],
@@ -536,7 +536,7 @@ export class Ride {
     const v = this.vehicle;
     const route = this.graph.route({ x: v.x, z: v.z, heading: this.reverse ? v.heading + Math.PI : v.heading }, { x, z });
     if (!route) {
-      this.app.hud.toast('Bu joyga ko‘chalar bo‘ylab yo‘l topilmadi');
+      this.app.hud.toast('No way there along the streets');
       return false;
     }
     this.goal = { x: route.to.x, z: route.to.z };
@@ -1036,7 +1036,7 @@ export class Ride {
       this.where = { street, sight };
       this.app.hud.setWhere(street, sight);
     }
-    if (vehicle.edge) this.app.hud.toast('Xarita chegarasi: bu yog‘i chizilmagan');
+    if (vehicle.edge) this.app.hud.toast('The edge of the map: nothing is built beyond');
   }
 
   // --- by hand (captures and checks) ----------------------------------------------------------

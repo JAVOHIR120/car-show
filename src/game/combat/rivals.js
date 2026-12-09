@@ -16,10 +16,10 @@ const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 /** Each rival body: its paint materials and its engine's recordings (a middle and a high loop). */
 export const RIVAL_CARS = {
-  'bmw-m4': { paint: /^ARm4_main$/, sound: 'bmw-m4', loops: [3709, 6045] },
-  aventador: { paint: /^Body$/, sound: 'aventador', loops: [3501, 6502] },
-  'concept-gt': { paint: /^Paint \d Carmine$/, sound: 'camaro-zl1', loops: [3556, 5836] },
-  nexia2: { paint: /^Car_Paint_PL$/, sound: 'nexia2', loops: [3100, 6012] },
+  'bmw-m4': { paint: /^ARm4_main$/, sound: 'bmw-m4', loops: [3100, 3709, 5006, 6045] },
+  aventador: { paint: /^Body$/, sound: 'aventador', loops: [2997, 4003, 5509, 6502] },
+  'concept-gt': { paint: /^Paint \d Carmine$/, sound: 'camaro-zl1', loops: [2847, 3987, 4805, 5836] },
+  nexia2: { paint: /^Car_Paint_PL$/, sound: 'nexia2', loops: [2762, 4036, 5306, 6012] },
 };
 
 /** The field: name, car, paint, pace (share of the full speed), how hard they fight. */
@@ -438,7 +438,7 @@ export class RivalGarage {
     await Promise.all(Object.keys(RIVAL_CARS).map(async (id) => this.templates.set(id, await template(id))));
   }
 
-  /** The middle and high loops of each body's engine, decoded for an audio context. */
+  /** Four loops of each body's engine across its racing revs, decoded for an audio context. */
   async loadSounds(ctx) {
     if (!ctx || this.sounds) return this.sounds;
     const sets = {};

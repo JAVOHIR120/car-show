@@ -5,14 +5,14 @@
 import { Color, Group, Vector3 } from 'three';
 
 export const ARSENAL = {
-  lochin: { name: 'LOCHIN', color: '#ff5a2a', hint: 'Nishonga intiluvchi raketa', back: 'orqaga: to‘g‘ri uchadi' },
-  chaqmoq: { name: 'CHAQMOQ', color: '#3fa9ff', hint: 'Uchta elektr o‘qi', back: 'orqaga ham otiladi' },
-  tolqin: { name: 'TO‘LQIN', color: '#a879ff', hint: 'Atrofga zarba to‘lqini' },
-  tuzoq: { name: 'TUZOQ', color: '#ffc21a', hint: 'Orqaga mina', back: 'Z: oldinga otadi' },
-  shamol: { name: 'SHAMOL', color: '#2ee6c8', hint: 'Tezlatkich' },
-  qalqon: { name: 'QALQON', color: '#58c8ff', hint: 'Bitta zarbani yutadi' },
-  tamir: { name: 'TA’MIR', color: '#4fe36b', hint: 'Sog‘liq +50' },
-  kozgu: { name: 'KO‘ZGU', color: '#e8ecf4', hint: 'Zarbani qaytaradi' },
+  lochin: { name: 'HAWK', color: '#ff5a2a', hint: 'Homing rocket', back: 'backward: flies straight' },
+  chaqmoq: { name: 'SPARK', color: '#3fa9ff', hint: 'Three electric bolts', back: 'fires backward too' },
+  tolqin: { name: 'SURGE', color: '#a879ff', hint: 'A shock wave all round' },
+  tuzoq: { name: 'SNARE', color: '#ffc21a', hint: 'A mine behind you', back: 'Z: thrown ahead' },
+  shamol: { name: 'GUST', color: '#2ee6c8', hint: 'Boost' },
+  qalqon: { name: 'AEGIS', color: '#58c8ff', hint: 'Takes one hit' },
+  tamir: { name: 'PATCH', color: '#4fe36b', hint: 'Health +50' },
+  kozgu: { name: 'MIRROR', color: '#e8ecf4', hint: 'Sends one hit back' },
 };
 export const WEAPON_IDS = Object.keys(ARSENAL);
 

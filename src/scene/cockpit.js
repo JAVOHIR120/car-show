@@ -214,7 +214,7 @@ export class Cockpit {
     x.fillText(String(Math.round(this.shown.kmh)), w - 16, h * 0.62);
     x.font = `500 ${Math.round(h * 0.16)}px Barlow, Arial, sans-serif`;
     x.fillStyle = '#8f99a3';
-    x.fillText('km/soat', w - 16, h * 0.88);
+    x.fillText('km/h', w - 16, h * 0.88);
     x.textAlign = 'left';
     x.font = `600 ${Math.round(h * 0.3)}px Barlow, Arial, sans-serif`;
     x.fillStyle = '#ffffff';

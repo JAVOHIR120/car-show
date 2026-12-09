@@ -2,7 +2,7 @@
 // hand, with a frame counter. Plain DOM.
 import { ORDER } from '../game/graphics.js';
 
-const NAMES = { auto: 'Avto', low: 'Past', medium: 'O‘rta', high: 'Yuqori', ultra: 'Ultra' };
+const NAMES = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
 export class SettingsPanel {
   /**
@@ -15,24 +15,24 @@ export class SettingsPanel {
     el.className = 'gfx';
     el.hidden = true;
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Grafika sozlamalari');
+    el.setAttribute('aria-label', 'Graphics settings');
     el.innerHTML = `
       <div class="gfx__card">
-        <div class="gfx__head"><h2>Grafika</h2><button class="gfx__x" type="button" aria-label="Yopish (Esc)">×</button></div>
+        <div class="gfx__head"><h2>Graphics</h2><button class="gfx__x" type="button" aria-label="Close (Esc)">×</button></div>
         <p class="gfx__now" id="gfx-now"></p>
-        <div class="gfx__row gfx__presets" role="radiogroup" aria-label="Sifat">
+        <div class="gfx__row gfx__presets" role="radiogroup" aria-label="Quality">
           ${['auto', ...ORDER].map((p) => `<button type="button" data-preset="${p}" role="radio">${NAMES[p]}</button>`).join('')}
         </div>
-        <h3>Qo‘lda sozlash</h3>
-        <label class="gfx__field"><span>Ruxsat</span><input type="range" min="50" max="100" step="5" id="gfx-scale"><b id="gfx-scale-v"></b></label>
-        <div class="gfx__field"><span>Soyalar</span><div class="gfx__seg" data-key="shadows">
-          <button type="button" data-v="0">O‘chiq</button><button type="button" data-v="2048">O‘rta</button><button type="button" data-v="4096">Yuqori</button></div></div>
-        <div class="gfx__field"><span>Effektlar</span><div class="gfx__seg" data-key="post">
-          <button type="button" data-v="off">O‘chiq</button><button type="button" data-v="bloom">Yorug‘lik</button><button type="button" data-v="full">To‘liq (AO)</button></div></div>
-        <div class="gfx__field"><span>G‘ildirak xiraligi</span><div class="gfx__seg" data-key="blur">
-          <button type="button" data-v="1">O‘chiq</button><button type="button" data-v="4">O‘rta</button><button type="button" data-v="8">Yuqori</button></div></div>
-        <label class="gfx__field gfx__check"><span>Kadrlar soni (FPS)</span><input type="checkbox" id="gfx-fps"></label>
-        <p class="gfx__hint">Avto: videokartaga qarab bir marta tanlaydi; poyga davomida grafika o‘zgarmaydi.</p>
+        <h3>By hand</h3>
+        <label class="gfx__field"><span>Resolution</span><input type="range" min="50" max="100" step="5" id="gfx-scale"><b id="gfx-scale-v"></b></label>
+        <div class="gfx__field"><span>Shadows</span><div class="gfx__seg" data-key="shadows">
+          <button type="button" data-v="0">Off</button><button type="button" data-v="2048">Medium</button><button type="button" data-v="4096">High</button></div></div>
+        <div class="gfx__field"><span>Effects</span><div class="gfx__seg" data-key="post">
+          <button type="button" data-v="off">Off</button><button type="button" data-v="bloom">Glow</button><button type="button" data-v="full">Full (AO)</button></div></div>
+        <div class="gfx__field"><span>Wheel motion blur</span><div class="gfx__seg" data-key="blur">
+          <button type="button" data-v="1">Off</button><button type="button" data-v="4">Medium</button><button type="button" data-v="8">High</button></div></div>
+        <label class="gfx__field gfx__check"><span>Frame counter (FPS)</span><input type="checkbox" id="gfx-fps"></label>
+        <p class="gfx__hint">Auto: picked once for the graphics card; it does not change during a race.</p>
         <p class="gfx__hint gfx__gpu" id="gfx-gpu"></p>
       </div>`;
     root.append(el);
@@ -51,7 +51,7 @@ export class SettingsPanel {
     // 3050 Laptop GPU (0x…) Direct3D11 …)" → the card's own name)
     const gpu = String(this.g.stage.gpu ?? '');
     const name = (gpu.match(/ANGLE \([^,]+,\s*([^,(]+)/)?.[1] ?? gpu).trim();
-    $('#gfx-gpu').textContent = name ? `Videokarta: ${name}${this.g.stage.gpuWeak ? ' (ichki, kuchsiz)' : ''}` : '';
+    $('#gfx-gpu').textContent = name ? `Graphics card: ${name}${this.g.stage.gpuWeak ? ' (built-in)' : ''}` : '';
     el.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => this.g.choose(b.dataset.preset)));
     el.querySelectorAll('.gfx__seg').forEach((seg) =>
       seg.querySelectorAll('button').forEach((b) =>
@@ -99,8 +99,8 @@ export class SettingsPanel {
     if (Number(this.scale.value) !== pct) this.scale.value = String(pct);
     this.scaleV.textContent = `${pct}%`;
     this.fps.checked = g.showFps;
-    const fps = g.fps ? ` · ${Math.round(g.fps)} kadr/s` : '';
-    this.now.textContent = g.mode === 'auto' ? `Avto tanladi: ${NAMES[g.preset]}${fps}` : g.mode === 'custom' ? `Qo‘lda sozlangan${fps}` : `${NAMES[g.preset]}${fps}`;
+    const fps = g.fps ? ` · ${Math.round(g.fps)} fps` : '';
+    this.now.textContent = g.mode === 'auto' ? `Auto picked: ${NAMES[g.preset]}${fps}` : g.mode === 'custom' ? `Set by hand${fps}` : `${NAMES[g.preset]}${fps}`;
     this.fpsEl.hidden = !g.showFps;
     if (g.showFps) this.fpsEl.textContent = `${Math.round(g.fps)} FPS`;
   }

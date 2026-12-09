@@ -70,7 +70,7 @@ export default {
   ],
   // The blips of the idle take crackle hard as the revs fall: about 170 cracks in 78 s, ten to
   // sixteen a second while they last. The loudest ones ran the recorder out of range and are left.
-  pops: { src: 'idle', regions: [[8, 86]], count: 12, minExcess: 18, rate: 44, burst: 24, peak: 22, from: 0.22, quick: 0.18, shift: 0.85, limiter: 0.6, gain: 2.2 },
+  pops: { raw: [{ src: 'idle', regions: [[8, 86]], minSnr: 11 }], src: 'idle', regions: [[8, 86]], count: 14, minExcess: 18, rate: 44, burst: 24, peak: 22, from: 0.22, quick: 0.18, shift: 0.85, limiter: 0.6, gain: 2.2 },
   // Starter (a quarter of a second), the catch, a flare to about 2000 rpm, then the fast idle.
   start: {
     src: 'idle',

@@ -53,16 +53,16 @@ export class MapView {
     el.className = 'mapview';
     el.hidden = true;
     el.innerHTML = `
-      <canvas class="mapview__canvas" aria-label="Samarqand xaritasi: manzilni belgilash uchun bosing"></canvas>
+      <canvas class="mapview__canvas" aria-label="Map of Samarkand: click to set a destination"></canvas>
       <aside class="mapview__side">
         <h2 class="mapview__title">Xarita</h2>
-        <p class="mapview__lead">Manzilni belgilang: xaritaga bosing yoki joyni tanlang. Navigator yo‘lni ko‘rsatib, ovoz bilan boshlab boradi.</p>
+        <p class="mapview__lead">Set a destination: click the map or pick a place. The satnav shows the way and talks you there.</p>
         <div class="mapview__places"></div>
         <div class="mapview__route" hidden><b></b><span></span></div>
         <button class="mapview__clear" type="button" hidden>Marshrutni bekor qilish</button>
         <button class="mapview__close" type="button">Haydashga qaytish · M</button>
       </aside>
-      <div class="mapview__hint">Surish: sichqoncha · yaqinlashtirish: g‘ildirakcha · manzil: bosish</div>`;
+      <div class="mapview__hint">Move: mouse · zoom: wheel · destination: click</div>`;
     root.append(el);
     this.el = el;
     this.canvas = el.querySelector('canvas');

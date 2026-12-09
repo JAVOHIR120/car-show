@@ -62,8 +62,8 @@ function createWindow() {
   win.webContents.once('did-finish-load', raise);
   app.on('child-process-gone', () => setTimeout(raise, 2000));
   setTimeout(raise, 15000);
-  win.loadURL('app://game/index.html?race=port');
-  // F11: full screen and back (Esc stays the game's: it opens the graphics settings)
+  win.loadURL('app://game/index.html'); // the intro, then the menus
+  // F11: full screen and back (Esc stays the game's: it pauses the race)
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') {
       win.setFullScreen(!win.isFullScreen());

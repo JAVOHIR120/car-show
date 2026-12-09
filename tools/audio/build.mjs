@@ -2,7 +2,7 @@
 // usage: node tools/audio/build.mjs <recipe-id>
 // Reads   tools/audio/recipes/<id>.mjs and assets-src/sounds/...
 // Writes  public/audio/<id>/*.mp3 and src/audio/sets/<id>.json
-import { writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { writeFileSync, mkdirSync, statSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decode, mono, trackPeriod, trackComb, flatten, makeLoop, fadeEdges, rmsDb, peak, gain, writeMp3, SR } from './lib.mjs';
@@ -82,7 +82,14 @@ set.loops.sort((a, b) => a.rpm - b.rpm);
 // recipe.pops = { src, regions: [[from, to]], count, minExcess, rate, burst, shift, limiter }
 // The cracks are found in the take, lifted out of the engine sound around them (pops.mjs) and
 // stored at the loops' level, with the level they really had next to the idle.
-if (recipe.pops) {
+if (recipe.pops?.raw) {
+  // The cracks are cut raw by tools/audio/pops-raw.mjs (since 2026-12-10): keep the bank it wrote.
+  try {
+    set.pops = JSON.parse(readFileSync(join(root, 'src/audio/sets', `${id}.json`), 'utf8')).pops;
+  } catch {
+    report.push('pops: none yet, run tools/audio/pops-raw.mjs');
+  }
+} else if (recipe.pops) {
   const P = recipe.pops;
   const found = [];
   const dropped = { 'start of a rev': 0, 'on the tail of another': 0, clipped: 0, 'engine left in': 0 };

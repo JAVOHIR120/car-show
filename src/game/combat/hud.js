@@ -11,11 +11,11 @@ export class CombatHud {
     const el = document.createElement('div');
     el.className = 'cb';
     el.innerHTML = `
-      <div class="cb-pos" aria-live="polite"><b>1</b><span>/8</span><small>O‘RIN</small></div>
-      <div class="cb-warn" hidden><i></i><b>LOCHIN</b><span></span></div>
+      <div class="cb-pos" aria-live="polite"><b>1</b><span>/8</span><small>POS</small></div>
+      <div class="cb-warn" hidden><i></i><b>${ARSENAL.lochin.name} INCOMING</b><span></span></div>
       <div class="cb-arsenal">
-        <div class="cb-slot cb-slot--main"><div class="cb-icon"></div><b></b><small>X · oldinga &nbsp; Z · orqaga</small></div>
-        <div class="cb-slot cb-slot--next"><div class="cb-icon"></div><b></b><small>V · almashtirish</small></div>
+        <div class="cb-slot cb-slot--main"><div class="cb-icon"></div><b></b><small>X · forward &nbsp; Z · back</small></div>
+        <div class="cb-slot cb-slot--next"><div class="cb-icon"></div><b></b><small>V · swap</small></div>
         <div class="cb-health"><i></i><span>100</span></div>
       </div>
       <div class="cb-marker" hidden></div>
@@ -48,6 +48,14 @@ export class CombatHud {
     this.el.hidden = !on;
   }
 
+  /** What this race has: without weapons the slots go (the health stays), alone the place goes. */
+  rules({ rivals, weapons }) {
+    this.el.classList.toggle('is-unarmed', !weapons);
+    this.el.classList.toggle('is-solo', !rivals);
+    // the key list under the car leaves out the weapon keys too
+    this.el.parentElement?.classList.toggle('is-unarmed', !weapons);
+  }
+
   /** The two weapons held (ids or null). */
   weapons(list) {
     list.forEach((id, i) => {
@@ -56,7 +64,7 @@ export class CombatHud {
         s.el.classList.toggle('is-empty', !v);
         s.el.style.setProperty('--cb-c', v ? ARSENAL[v].color : 'transparent');
         s.icon.style.backgroundImage = v ? `url("${assetUrl(`game/icons/${ICON[v]}.svg`)}")` : 'none';
-        s.name.textContent = v ? ARSENAL[v].name : '—';
+        s.name.textContent = v ? ARSENAL[v].name : 'EMPTY';
         if (v && i === 0) {
           s.el.classList.remove('is-new');
           void s.el.offsetWidth;

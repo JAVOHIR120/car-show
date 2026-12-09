@@ -181,88 +181,100 @@
     }
   ],
   "pops": {
+    "gain": 2.2,
     "rate": 44,
     "burst": 24,
+    "peak": 22,
+    "from": 0.22,
+    "quick": 0.18,
     "shift": 0.85,
     "limiter": 0.6,
     "files": [
       {
-        "file": "pop_01.mp3",
-        "levelDb": 10.9,
+        "file": "pop_01.wav",
+        "levelDb": 12.9,
         "trimDb": 0,
-        "duration": 0.075
+        "duration": 0.061
       },
       {
-        "file": "pop_02.mp3",
-        "levelDb": 10.2,
+        "file": "pop_02.wav",
+        "levelDb": 15,
         "trimDb": 0,
-        "duration": 0.107
+        "duration": 0.061
       },
       {
-        "file": "pop_03.mp3",
-        "levelDb": 7.8,
+        "file": "pop_03.wav",
+        "levelDb": 14.7,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.067
       },
       {
-        "file": "pop_04.mp3",
-        "levelDb": 9.2,
+        "file": "pop_04.wav",
+        "levelDb": 14.1,
         "trimDb": 0,
-        "duration": 0.069
+        "duration": 0.061
       },
       {
-        "file": "pop_05.mp3",
-        "levelDb": 12.5,
+        "file": "pop_05.wav",
+        "levelDb": 13.6,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.061
       },
       {
-        "file": "pop_06.mp3",
-        "levelDb": 3.8,
+        "file": "pop_06.wav",
+        "levelDb": 14.6,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.061
       },
       {
-        "file": "pop_07.mp3",
-        "levelDb": 5.9,
+        "file": "pop_07.wav",
+        "levelDb": 14.4,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.066
       },
       {
-        "file": "pop_08.mp3",
-        "levelDb": 12.1,
+        "file": "pop_08.wav",
+        "levelDb": 12.8,
         "trimDb": 0,
-        "duration": 0.167
+        "duration": 0.061
       },
       {
-        "file": "pop_09.mp3",
-        "levelDb": 10.7,
+        "file": "pop_09.wav",
+        "levelDb": 13.1,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.068
       },
       {
-        "file": "pop_10.mp3",
-        "levelDb": 10.5,
+        "file": "pop_10.wav",
+        "levelDb": 14.3,
         "trimDb": 0,
-        "duration": 0.083
+        "duration": 0.061
       },
       {
-        "file": "pop_11.mp3",
-        "levelDb": 13.4,
+        "file": "pop_11.wav",
+        "levelDb": 12.2,
         "trimDb": 0,
-        "duration": 0.083
+        "duration": 0.081
       },
       {
-        "file": "pop_12.mp3",
-        "levelDb": 10.1,
+        "file": "pop_12.wav",
+        "levelDb": 12.7,
         "trimDb": 0,
-        "duration": 0.163
+        "duration": 0.087
+      },
+      {
+        "file": "pop_13.wav",
+        "levelDb": 14.9,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_14.wav",
+        "levelDb": 9.6,
+        "trimDb": 0,
+        "duration": 0.061
       }
-    ],
-    "from": 0.22,
-    "quick": 0.18,
-    "peak": 22,
-    "gain": 2.2
+    ]
   },
   "start": {
     "file": "start.mp3",

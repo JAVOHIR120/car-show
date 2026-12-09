@@ -2932,6 +2932,14 @@ kbd {
   background-color: rgba(255, 255, 255, 0.06);
 }
 
+/* an empty slot says so quietly: the name line is for what you hold */
+.cb-slot.is-empty b {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  opacity: 0.7;
+}
+
 .cb-slot b {
   font-size: 24px;
   font-weight: 700;

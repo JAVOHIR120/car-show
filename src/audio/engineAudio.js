@@ -16,8 +16,9 @@
 // builds while the engine pulls at high revs and is spent pop by pop, so a lift after a long pull
 // crackles for a second and a lift after a gentle one does nothing.
 // The owner wants them aggressive (2026-11-28): they are played harder than recorded (the set's
-// `gain`), a lift after a hard pull and every upshift under power open with a bang (two of the
-// loudest cracks at once, a little lower), and they go around the limiter so nothing blunts them.
+// `gain`), and a lift after a hard pull and every upshift under power open with a bang (one of the
+// loudest cracks at full size). They meet the engine only at the last peak limiter, set so high
+// that it touches nothing but a crack landing on an engine peak.
 
 import { fetchAsset } from '../assetUrl.js';
 
@@ -30,16 +31,19 @@ const TOP_LEVEL = 3.16; // times the stored loop level: about -16 dBFS RMS at fu
 const LEVEL_SQUASH = 0.6; // share of the real dB range that is kept...
 const LEVEL_RANGE = 14; // ...but never more than this many dB between the idle and the top
 const LOAD_BOOST = 0.35; // one-layer sets only: open throttle is this much louder than closed
-// Output guard: a soft clipper as the last node. A straight line up to GUARD_KNEE; above it the
-// wave bends over and never reaches GUARD_TOP, however many exhaust cracks land on the same
-// sample. The engine alone stays under the knee except for its highest peaks flat out (0.82
-// after the limiter, measured), which lose 0.1 dB.
-const GUARD_KNEE = 0.7; // -3.1 dBFS
-const GUARD_TOP = 0.9; // -0.9 dBFS
+// Output stage (rebuilt 2026-12-10, the owner: the car sounds were not clear and the pops were
+// awful). Measured on the old stage: a compressor at -8 dB with its automatic make-up gain (+3.3 dB
+// on everything) feeding a soft clipper whose bend began at 0.7, so the engine's own peaks and
+// every crack were bent over, without oversampling (aliased, harsh). Now every bus meets in one
+// peak limiter set high (-1.5 dBFS, ratio 20, 1 ms), which only catches the rare stack of a crack
+// on an engine peak, and the clipper is a last safety that stays a straight line to 0.94.
+const LIMIT_DB = -1.5;
+const GUARD_KNEE = 0.94; // -0.5 dBFS
+const GUARD_TOP = 0.995;
 const GUARD_RANGE = 2; // input range the curve covers (a WaveShaper clamps beyond its curve)
-// The limiter adds its own make-up gain to everything that passes it (+3.3 dB, measured). The
-// cracks go around the limiter, so they get the same gain here and keep their level against the engine.
-const POP_MAKEUP = 1.46;
+// Cracks are capped at these peaks (before the volume): a bang, an ordinary crack.
+const BANG_PEAK = 0.8;
+const CRACK_PEAK = 0.66;
 
 function guardCurve() {
   const n = 8193;
@@ -138,41 +142,56 @@ export class EngineAudio {
       const Ctx = window.AudioContext ?? window.webkitAudioContext;
       this.ctx = new Ctx({ latencyHint: 'interactive' });
       const c = this.ctx;
-      // master -> limiter -> guard -> out. The limiter only catches stacked peaks (horn over
-      // full revs). Exhaust cracks go around it: a compressor would blunt each crack and duck
-      // the engine behind it, and a real exhaust does neither. They meet the engine at the guard.
+      // engine, fx, rivals -> master -> cabin --+
+      // exhaust cracks      -> popBus -> popCabin +-> limiter -> guard -> out -> speakers
+      // menu sounds         -> uiBus -------------+
       this.master = c.createGain();
       this.master.gain.value = this.muted ? 0 : this.volume;
       this.limiter = c.createDynamicsCompressor();
-      this.limiter.threshold.value = -8;
-      this.limiter.knee.value = 6;
-      this.limiter.ratio.value = 12;
-      this.limiter.attack.value = 0.003;
-      this.limiter.release.value = 0.12;
+      this.limiter.threshold.value = LIMIT_DB;
+      this.limiter.knee.value = 0;
+      this.limiter.ratio.value = 20;
+      this.limiter.attack.value = 0.001;
+      this.limiter.release.value = 0.1;
       this.guardIn = c.createGain();
       this.guardIn.gain.value = 1 / GUARD_RANGE;
       this.out = c.createWaveShaper(); // the last node: checks tap the sound here
       this.out.curve = guardCurve();
-      // the cabin: from the driver's seat the body takes the top off the engine and the exhaust
-      this.cabin = c.createBiquadFilter();
-      this.cabin.type = 'lowpass';
-      this.cabin.frequency.value = 20000;
-      this.cabin.Q.value = 0.5;
-      this.popCabin = c.createBiquadFilter();
-      this.popCabin.type = 'lowpass';
-      this.popCabin.frequency.value = 20000;
-      this.popCabin.Q.value = 0.5;
-      this.master.connect(this.cabin).connect(this.limiter).connect(this.guardIn).connect(this.out).connect(c.destination);
+      this.out.oversample = '4x';
+      // The cabin: from the driver's seat the body damps the top of the engine and the exhaust
+      // (more the higher the pitch) without taking the detail away: a shelf down from 1.4 kHz and
+      // a gentle roll-off above 7 kHz. (It was a 2.3 kHz low-pass: everything sounded muffled.)
+      const cabin = () => {
+        const shelf = c.createBiquadFilter();
+        shelf.type = 'highshelf';
+        shelf.frequency.value = 1400;
+        shelf.gain.value = 0;
+        const lp = c.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 20000;
+        lp.Q.value = 0.5;
+        shelf.connect(lp);
+        return { input: shelf, shelf, lp, output: lp };
+      };
+      this.cabin = cabin();
+      this.popCabin = cabin();
+      this.master.connect(this.cabin.input);
+      this.cabin.output.connect(this.limiter);
+      this.limiter.connect(this.guardIn).connect(this.out).connect(c.destination);
       this.popBus = c.createGain(); // follows the volume, like the master
-      this.popBus.gain.value = (this.muted ? 0 : this.volume) * POP_MAKEUP;
-      this.popBus.connect(this.popCabin).connect(this.guardIn);
+      this.popBus.gain.value = this.muted ? 0 : this.volume;
+      this.popBus.connect(this.popCabin.input);
+      this.popCabin.output.connect(this.limiter);
+      this.uiBus = c.createGain(); // menu sounds: not through the cabin
+      this.uiBus.gain.value = this.muted ? 0 : this.volume;
+      this.uiBus.connect(this.limiter);
 
       // One-layer sets run through a low-pass that opens with the throttle.
       this.loopBus = c.createGain();
       this.loopBus.gain.value = 0;
       this.loadFilter = c.createBiquadFilter();
       this.loadFilter.type = 'lowpass';
-      this.loadFilter.frequency.value = 3200;
+      this.loadFilter.frequency.value = 4500;
       this.loadFilter.Q.value = 0.4;
       this.loopBus.connect(this.loadFilter).connect(this.master);
 
@@ -228,10 +247,11 @@ export class EngineAudio {
   setCabin(amount) {
     if (!this.ctx || this._cabinWas === amount) return;
     this._cabinWas = amount;
-    const f = amount ? 2300 : 20000;
     const now = this.ctx.currentTime;
-    this.cabin.frequency.setTargetAtTime(f, now, 0.08);
-    this.popCabin.frequency.setTargetAtTime(amount ? 1800 : 20000, now, 0.08);
+    for (const [f, k] of [[this.cabin, 1], [this.popCabin, 1.15]]) {
+      f.shelf.gain.setTargetAtTime(amount ? -9 * k : 0, now, 0.08);
+      f.lp.frequency.setTargetAtTime(amount ? 7000 / k : 20000, now, 0.08);
+    }
   }
 
   setVolume(v) {
@@ -248,7 +268,8 @@ export class EngineAudio {
     if (!this.ctx) return;
     const v = this.muted ? 0 : this.volume;
     this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
-    this.popBus.gain.setTargetAtTime(v * POP_MAKEUP, this.ctx.currentTime, 0.03);
+    this.popBus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
+    this.uiBus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
   }
 
   // --- engine ---------------------------------------------------------------------------
@@ -458,7 +479,9 @@ export class EngineAudio {
     } else {
       const k = clamp((rpm - idle) / (redline - idle), 0, 1);
       this._mix(this._on, this._levels.on, rpm, idle, (1 + LOAD_BOOST * pull) * (cut ? 0.4 : 1), t, tau);
-      this.loadFilter.frequency.setTargetAtTime(2600 + 15000 * Math.pow(pull, 1.3) + 2200 * k, t, cut ? 0.01 : 0.04);
+      // A closed throttle is softer, not muffled: the filter never shuts below 4.5 kHz (it was
+      // 2.6 kHz, which took the clarity off the Nexia whenever the pedal was up).
+      this.loadFilter.frequency.setTargetAtTime(4500 + 15000 * Math.pow(pull, 1.3) + 3000 * k, t, cut ? 0.01 : 0.04);
     }
   }
 
@@ -533,7 +556,7 @@ export class EngineAudio {
       const real = Math.pow(10, (this._levels.squash * pop.levelDb + (pop.trimDb ?? 0)) / 20);
       // Played harder than recorded (P.gain). The loud ones are capped at `ceiling` (peak, before
       // the bus gain) and the strength is applied after the cap, so that capped cracks still
-      // differ in size; where several land together the output guard bends the sum over.
+      // differ in size; where several land together the peak limiter holds the sum.
       g.gain.value = Math.min(this._levels.idle * real * (P.gain ?? 1), ceiling / pop.peak) * level;
       node.connect(g);
       // Two tailpipes: each crack comes from somewhere between them.
@@ -547,17 +570,13 @@ export class EngineAudio {
       node.start(at);
     };
     const jitter = 0.8 + 0.2 * Math.random();
-    if (bang) {
-      // A deeper crack with a second one right behind it.
-      play(p, 0.84 + Math.random() * 0.1, strength * jitter, start, 0.8);
-      const other = this.sounds.pops[(this.sounds.pops.indexOf(p) + 1 + Math.floor(Math.random() * Math.max(1, this.sounds.pops.length - 1))) % this.sounds.pops.length];
-      play(other, 0.9 + Math.random() * 0.12, strength * 0.6 * jitter, start + 0.004 + Math.random() * 0.006, 0.4);
-    } else {
-      // No two cracks are the same size or pitch. A small bank (the M4 has three real pops)
-      // gets a wider spread of pitch, so three samples do not read as three samples.
-      const spread = this.sounds.pops.length < 6 ? 0.3 : 0.2;
-      play(p, 1 - spread / 2 + Math.random() * spread, strength * jitter, start, 0.7);
-    }
+    // One crack at a time, never two laid a few milliseconds apart (that combed the sound into a
+    // flanged smear). A bang is simply one of the biggest cracks played at full size. The pitch
+    // moves only a little: a real exhaust gives each crack its own pitch, a wide spread does not
+    // sound like one exhaust.
+    const spread = this.sounds.pops.length < 6 ? 0.12 : 0.08;
+    if (bang) play(p, 0.97 + Math.random() * 0.06, strength * jitter, start, BANG_PEAK);
+    else play(p, 1 - spread / 2 + Math.random() * spread, strength * jitter, start, CRACK_PEAK);
     this.popCount++;
     if (bang) this.bangCount = (this.bangCount ?? 0) + 1;
   }

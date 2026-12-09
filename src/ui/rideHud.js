@@ -47,13 +47,13 @@ export class RideHud {
     const el = document.createElement('div');
     el.className = 'fh';
     el.innerHTML = `
-      <div class="fh-speedo" id="fh-speedo" role="img" aria-label="Spidometr va taxometr">
+      <div class="fh-speedo" id="fh-speedo" role="img" aria-label="Speedometer and rev counter">
         <svg class="fh-dial" id="fh-dial" viewBox="0 0 260 260" aria-hidden="true"></svg>
         <span class="fh-gear"><b id="fh-gear">N</b></span>
-        <span class="fh-speed"><b id="fh-speed">0</b><i>KM/SOAT</i></span>
+        <span class="fh-speed"><b id="fh-speed">0</b><i>KM/H</i></span>
         <span class="fh-flags"><em id="fh-drift">DRIFT</em><em id="fh-hand">(P)</em></span>
-        <button class="fh-box" id="fh-box" type="button" title="Avtomat / mexanik uzatma (E, Q)" aria-label="Uzatmalar qutisi: avtomat yoki mexanik">AT</button>
-        <button class="fh-start" id="fh-start" type="button">ENTER · dvigatel</button>
+        <button class="fh-box" id="fh-box" type="button" title="Automatic or manual gears (E, Q)" aria-label="Gearbox: automatic or manual">AT</button>
+        <button class="fh-start" id="fh-start" type="button">ENTER · engine</button>
       </div>
       <div class="fh-skill" id="fh-skill" aria-live="polite"><b id="fh-skill-name"></b><span id="fh-skill-pts"></span><small id="fh-skill-note"></small></div>
       <div class="fh-nav" id="fh-nav" hidden>
@@ -63,11 +63,11 @@ export class RideHud {
       </div>
       <dl class="fh-tel" id="fh-tel" hidden></dl>
       <div class="fh-race" id="fh-race" hidden>
-        <div class="fh-race__lap"><span>AYLANA</span><b id="fh-lap">1/3</b></div>
+        <div class="fh-race__lap"><span>LAP</span><b id="fh-lap">1/3</b></div>
         <b class="fh-race__time" id="fh-time">0:00.000</b>
         <dl class="fh-race__rows">
-          <div><dt>Oxirgi</dt><dd id="fh-last">–</dd></div>
-          <div><dt>Eng yaxshi</dt><dd id="fh-best">–</dd></div>
+          <div><dt>Last</dt><dd id="fh-last">-</dd></div>
+          <div><dt>Best</dt><dd id="fh-best">-</dd></div>
         </dl>
       </div>
       <div class="fh-banner" id="fh-banner" aria-live="assertive"><b id="fh-banner-text"></b><span id="fh-banner-sub"></span></div>`;

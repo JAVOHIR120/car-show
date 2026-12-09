@@ -7,13 +7,13 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const TACH = { cx: 120, cy: 120, r: 96, from: 135, sweep: 270 };
 
 const VIEW_LABELS = {
-  hero: 'Umumiy',
-  side: 'Yon',
-  front: 'Old',
-  rear: 'Orqa',
-  top: 'Tepa',
-  wheel: 'G‘ildirak',
-  exhaust: 'Orqa detal',
+  hero: 'Overview',
+  side: 'Side',
+  front: 'Front',
+  rear: 'Rear',
+  top: 'Top',
+  wheel: 'Wheel',
+  exhaust: 'Exhaust',
 };
 
 const ICONS = {
@@ -86,23 +86,23 @@ export class Hud {
   _build() {
     this.root.innerHTML = `
       <header class="top">
-        <div class="brand"><span class="brand__mark">CAR SHOW</span><span class="brand__sub">3D ko‘rgazma</span></div>
+        <div class="brand"><span class="brand__mark">CAR SHOW</span><span class="brand__sub">Combat racing</span></div>
         <div class="top__actions">
-          <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Poyga trassasiga chiqish">${ICONS.wheel}<span id="ride-label">Poyga</span></button>
-          <button class="icon-btn ride-tool drift-btn" id="btn-drift" type="button" aria-pressed="false" aria-label="Drift rejimi (F)" title="Drift rejimi (F)">${ICONS.drift}</button>
-          <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Kamerani almashtirish (Tab)">${ICONS.camera}</button>
-          <button class="icon-btn ride-tool" id="btn-gfx" type="button" aria-label="Grafika sozlamalari (Esc)" title="Grafika (Esc)">${ICONS.gear}</button>
-          <button class="icon-btn ride-tool" id="btn-reset" type="button" aria-label="Yo‘lga qaytarish (R)">${ICONS.reset}</button>
-          <button class="icon-btn" id="btn-info" type="button" aria-expanded="false" aria-controls="credits" aria-label="Manbalar va litsenziyalar">${ICONS.info}</button>
-          <button class="icon-btn" id="btn-sound" type="button" aria-pressed="false" aria-label="Ovozni o‘chirish yoki yoqish (M)">${ICONS.sound}</button>
+          <button class="ride-btn" id="btn-ride" type="button" aria-pressed="false" aria-label="Go to the race track">${ICONS.wheel}<span id="ride-label">Race</span></button>
+          <button class="icon-btn ride-tool drift-btn" id="btn-drift" type="button" aria-pressed="false" aria-label="Drift mode (F)" title="Drift mode (F)">${ICONS.drift}</button>
+          <button class="icon-btn ride-tool" id="btn-cam" type="button" aria-label="Change camera (Tab)">${ICONS.camera}</button>
+          <button class="icon-btn ride-tool" id="btn-gfx" type="button" aria-label="Graphics settings (Esc)" title="Graphics (Esc)">${ICONS.gear}</button>
+          <button class="icon-btn ride-tool" id="btn-reset" type="button" aria-label="Back on the road (R)">${ICONS.reset}</button>
+          <button class="icon-btn" id="btn-info" type="button" aria-expanded="false" aria-controls="credits" aria-label="Sources and licences">${ICONS.info}</button>
+          <button class="icon-btn" id="btn-sound" type="button" aria-pressed="false" aria-label="Sound on or off (M)">${ICONS.sound}</button>
         </div>
       </header>
 
       <div class="where" id="where" aria-live="polite"><b id="where-street"></b><span id="where-sight"></span></div>
-      <div class="map" id="map"><canvas id="minimap" role="img" aria-label="Xarita"></canvas><small>© OpenStreetMap</small></div>
+      <div class="map" id="map"><canvas id="minimap" role="img" aria-label="Map"></canvas><small>© OpenStreetMap</small></div>
 
-      <aside class="credits" id="credits" aria-label="Manbalar va litsenziyalar" hidden>
-        <h2 class="credits__title">Manbalar</h2>
+      <aside class="credits" id="credits" aria-label="Sources and licences" hidden>
+        <h2 class="credits__title">Sources</h2>
         <dl class="credits__list" id="credits-list"></dl>
       </aside>
 
@@ -110,9 +110,9 @@ export class Hud {
         <div class="info__head">
           <div class="info__make" id="info-make"></div>
           <div class="carnav" id="carnav">
-            <button class="icon-btn" id="car-prev" type="button" aria-label="Oldingi mashina">${ICONS.prev}</button>
+            <button class="icon-btn" id="car-prev" type="button" aria-label="Previous car">${ICONS.prev}</button>
             <span class="carnav__count" id="car-count" aria-live="polite"></span>
-            <button class="icon-btn" id="car-next" type="button" aria-label="Keyingi mashina">${ICONS.next}</button>
+            <button class="icon-btn" id="car-next" type="button" aria-label="Next car">${ICONS.next}</button>
           </div>
         </div>
         <h1 class="info__name" id="info-name"></h1>
@@ -120,72 +120,69 @@ export class Hud {
         <p class="info__blurb" id="info-blurb"></p>
         <dl class="specs" id="info-specs"></dl>
         <div class="paints">
-          <div class="paints__label">Rang · <span id="paint-name"></span></div>
-          <div class="paints__row" id="paints" role="radiogroup" aria-label="Kuzov rangi"></div>
+          <div class="paints__label">Paint · <span id="paint-name"></span></div>
+          <div class="paints__row" id="paints" role="radiogroup" aria-label="Body colour"></div>
         </div>
       </section>
 
-      <nav class="views" id="views" aria-label="Kamera ko‘rinishlari"></nav>
+      <nav class="views" id="views" aria-label="Camera views"></nav>
 
-      <section class="cockpit" id="cockpit" aria-label="Boshqaruv">
+      <section class="cockpit" id="cockpit" aria-label="Controls">
         <div class="cockpit__side cockpit__side--left">
           <button class="start-btn" id="btn-start" type="button" aria-pressed="false">
             <span class="start-btn__ring"></span>
             <span class="start-btn__icon">${ICONS.power}</span>
             <span class="start-btn__label"><b>ENGINE</b><i id="start-label">START</i></span>
           </button>
-          <button class="pad" id="btn-horn" type="button" aria-label="Signal (H)">${ICONS.horn}<span>Signal</span></button>
-          <button class="pad pad--steer" id="btn-left" type="button" aria-label="Rul chapga">${ICONS.left}</button>
-          <button class="pad pad--steer" id="btn-right" type="button" aria-label="Rul o‘ngga">${ICONS.right}</button>
+          <button class="pad" id="btn-horn" type="button" aria-label="Horn (H)">${ICONS.horn}<span>Horn</span></button>
+          <button class="pad pad--steer" id="btn-left" type="button" aria-label="Steer left">${ICONS.left}</button>
+          <button class="pad pad--steer" id="btn-right" type="button" aria-label="Steer right">${ICONS.right}</button>
         </div>
 
         <div class="cluster" id="cluster">
-          <svg class="tach" id="tach" viewBox="0 0 240 240" role="img" aria-label="Taxometr"></svg>
+          <svg class="tach" id="tach" viewBox="0 0 240 240" role="img" aria-label="Rev counter"></svg>
           <div class="cluster__center">
             <div class="gear" id="gear">N</div>
-            <div class="speed"><b id="speed">0</b><span>km/soat</span></div>
+            <div class="speed"><b id="speed">0</b><span>km/h</span></div>
           </div>
-          <div class="cluster__rpm"><b id="rpm">0</b><span>ayl/daq</span></div>
+          <div class="cluster__rpm"><b id="rpm">0</b><span>rpm</span></div>
         </div>
 
         <div class="cockpit__side cockpit__side--right">
-          <div class="shifter" role="group" aria-label="Uzatmalar">
-            <button class="shift" id="btn-down" type="button" aria-label="Uzatmani tushirish">−</button>
-            <span class="shifter__label">UZATMA</span>
-            <button class="shift" id="btn-up" type="button" aria-label="Uzatmani ko‘tarish">+</button>
+          <div class="shifter" role="group" aria-label="Gears">
+            <button class="shift" id="btn-down" type="button" aria-label="Gear down">−</button>
+            <span class="shifter__label">GEAR</span>
+            <button class="shift" id="btn-up" type="button" aria-label="Gear up">+</button>
           </div>
           <div class="pedals">
-            <button class="pedal pedal--hand" id="btn-hand" type="button" aria-label="Qo‘l tormozi (Space)">Qo‘l<br>tormozi</button>
-            <button class="pedal pedal--brake" id="btn-brake" type="button">Tormoz</button>
-            <button class="pedal pedal--gas" id="btn-gas" type="button">Gaz</button>
+            <button class="pedal pedal--hand" id="btn-hand" type="button" aria-label="Handbrake (Space)">Hand<br>brake</button>
+            <button class="pedal pedal--brake" id="btn-brake" type="button">Brake</button>
+            <button class="pedal pedal--gas" id="btn-gas" type="button">Throttle</button>
           </div>
         </div>
 
         <div class="keys keys--ride" id="keys-ride" aria-hidden="true">
-          <span><kbd>W</kbd> gaz</span>
-          <span><kbd>S</kbd> tormoz · orqaga</span>
-          <span><kbd>A</kbd><kbd>D</kbd> rul</span>
-          <span><kbd>Space</kbd> qo‘l tormozi</span>
-          <span><kbd>E</kbd><kbd>Q</kbd> uzatma</span>
-          <span><kbd>Shift</kbd> ilashish</span>
-          <span><kbd>R</kbd> orqaga o‘rash</span>
-          <span><kbd>Tab</kbd> kamera</span>
-          <span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> qarash</span>
-          <span><kbd>M</kbd> xarita</span>
+          <span><kbd>W</kbd> throttle</span>
+          <span><kbd>S</kbd> brake · reverse</span>
+          <span><kbd>A</kbd><kbd>D</kbd> steer</span>
+          <span><kbd>Space</kbd> handbrake</span>
+          <span class="k-arm"><kbd>X</kbd> fire</span>
+          <span class="k-arm"><kbd>Z</kbd> fire back</span>
+          <span class="k-arm"><kbd>V</kbd> swap</span>
+          <span><kbd>R</kbd> rewind</span>
+          <span><kbd>Tab</kbd> camera</span>
+          <span><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> look</span>
           <span><kbd>F</kbd> drift</span>
-          <span><kbd>T</kbd> telemetriya</span>
-          <span><kbd>H</kbd> signal</span>
-          <span><kbd>Enter</kbd> dvigatel</span>
-          <span><kbd>Esc</kbd> grafika</span>
+          <span><kbd>Esc</kbd> pause</span>
         </div>
 
         <div class="keys keys--show" aria-hidden="true">
-          <span><kbd>E</kbd> dvigatel</span>
-          <span><kbd>↑</kbd> gaz</span>
-          <span><kbd>↓</kbd> / <kbd>Space</kbd> tormoz</span>
-          <span><kbd>←</kbd><kbd>→</kbd> uzatma</span>
-          <span><kbd>H</kbd> signal</span>
-          <span><kbd>1</kbd>–<kbd>7</kbd> kamera</span>
+          <span><kbd>E</kbd> engine</span>
+          <span><kbd>↑</kbd> throttle</span>
+          <span><kbd>↓</kbd> / <kbd>Space</kbd> brake</span>
+          <span><kbd>←</kbd><kbd>→</kbd> gears</span>
+          <span><kbd>H</kbd> horn</span>
+          <span><kbd>1</kbd>-<kbd>7</kbd> camera</span>
         </div>
       </section>
 
@@ -318,8 +315,8 @@ export class Hud {
     const ride = mode === 'ride';
     this.root.classList.toggle('is-ride', ride);
     this.dom.ride.setAttribute('aria-pressed', ride ? 'true' : 'false');
-    this.dom.rideLabel.textContent = ride ? 'Garaj' : 'Poyga';
-    this.dom.ride.setAttribute('aria-label', ride ? 'Garajga qaytish' : 'Poyga trassasiga chiqish');
+    this.dom.rideLabel.textContent = ride ? 'Garage' : 'Race';
+    this.dom.ride.setAttribute('aria-label', ride ? 'Back to the garage' : 'Go to the race track');
     this._steerKeys.left = this._steerKeys.right = false;
     this._steer('left', false);
     this._space(false);
@@ -355,7 +352,7 @@ export class Hud {
 
   /** The street the car is on and the sight near by (ride). */
   setWhere(street, sight) {
-    this.dom.whereStreet.textContent = street || 'Samarqand';
+    this.dom.whereStreet.textContent = street || '';
     this.dom.whereSight.textContent = sight || '';
   }
 
@@ -562,16 +559,16 @@ export class Hud {
     d.creditsList.innerHTML = '';
     const sources = [
       ['3D model', config.credit?.replace(/^Model:\s*/, '')],
-      ['Ovoz', config.audioCredit],
-      ['Shinalar ovozi', '“Skids & Screeches Tarmac” · Pole Position Production · Sonniss #GameAudioGDC'],
-      ['Navigator ovozi', 'Sun’iy nutq: Microsoft Edge TTS, ru-RU Svetlana (edge-tts orqali)'],
-      ['Signal', config.hornCredit],
-      ['Yorug‘lik', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
-      ['Shahar xaritasi', '© OpenStreetMap contributors · ODbL'],
-      ['Yodgorliklar', 'Registon, Bibixonim va Go‘ri Amir skanlari: Global Digital Heritage · CC BY-NC 4.0 (notijorat)'],
-      ['Sirtlar, barglar', 'Asfalt, plitka, yer, suvoq, tom va barg fotolari · Poly Haven · CC0'],
-      ['Osmon', '“Kloofendal 48d Partly Cloudy (Pure Sky)” · Poly Haven · CC0'],
-      ['Shrift', 'Barlow · Jeremy Tribby · SIL OFL 1.1'],
+      ['Sound', config.audioCredit],
+      ['Tyres', '“Skids & Screeches Tarmac” · Pole Position Production · Sonniss #GameAudioGDC'],
+      ['Satnav voice', 'Synthetic speech: Microsoft Edge TTS, ru-RU Svetlana (through edge-tts)'],
+      ['Horn', config.hornCredit],
+      ['Light', '“Empty Warehouse 01” HDRI · Poly Haven · CC0'],
+      ['City map', '© OpenStreetMap contributors · ODbL'],
+      ['Monuments', 'Registan, Bibi-Khanym and Gur-e-Amir scans: Global Digital Heritage · CC BY-NC 4.0 (non-commercial)'],
+      ['Surfaces, leaves', 'Asphalt, paving, earth, plaster, roof and leaf photographs · Poly Haven · CC0'],
+      ['Sky', '“Kloofendal 48d Partly Cloudy (Pure Sky)” · Poly Haven · CC0'],
+      ['Type', 'Barlow · Jeremy Tribby · SIL OFL 1.1'],
     ];
     for (const [k, v] of sources) {
       if (!v) continue;

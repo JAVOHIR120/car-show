@@ -56,9 +56,11 @@ ru-RU-SvetlanaNeural, through the open-source `edge-tts` tool (`tools/audio/nav-
 not a recording of Yandex Navigator's voices, which belong to Yandex. Routes are worked out in the
 browser along the OpenStreetMap streets (`src/ride/gps.js`).
 
-Exhaust pops are the cars' own: cracks found in the same takes (3 for the M4: its take holds no more real ones; 10 for the
-Aventador, 12 for the Camaro ZL1) and lifted out of the engine sound around them by spectral
-subtraction (`tools/audio/pops.mjs`). Nothing in them is synthesised.
+Exhaust pops (rebuilt 2026-12-10) are real cracks cut out of exhaust recordings as they are, with no
+processing (`tools/audio/pops-raw.mjs`): 14 from the Camaro ZL1's own exhaust take and 9 from the
+Aventador's. The M4's own take holds only two cracks, both dull at that distance, so the M4 fires 6
+cracks of the McLaren 570S (2016, Pole Position Production, Sonniss #GameAudioGDC 2020 bundle,
+"Onbrd Fast Various Exhaust Right") and 4 of the Aventador's. Nothing in them is synthesised.
 
 Reference only, not shipped: `assets-src/sounds/bmw-m4-commons/` holds two CC BY 3.0 audio
 tracks from Wikimedia Commons ("BMW M4 Competition - engine and exhaust sound", video by LA VLOGS;

@@ -63,7 +63,17 @@ export default {
   // Only three real pops in this take (31.8, 46.3 and 76.3 s); the rest of what the finder
   // reports here is the start of a blip or a tick at idle level. So the M4 crackles less
   // densely than the other two: three samples cannot carry more without sounding like a loop.
-  pops: { src: 'ext', regions: [[20, 124]], count: 8, minExcess: 12, rate: 16, burst: 7, peak: 8, from: 0.38, quick: 0.26, shift: 1, limiter: 0.5, gain: 2.4 },
+  // Rebuilt 2026-12-10 as raw cuts (see tools/audio/pops-raw.mjs). The M4's own take holds two
+  // cracks clean enough to use as they are (31.8 and 76.2 s); the bank is filled with the clean
+  // overrun cracks of two other recorded exhausts, the McLaren 570S (a twin-turbo, like the M4)
+  // and the Aventador, played at the M4's own crack level.
+  pops: {
+    raw: [
+      { src: 'ext', regions: [[31.4, 32.4], [75.8, 76.8]], minSnr: 8 },
+      { file: 'pops-src/mclaren570s_onb_exhaust.wav', regions: [[132.6, 136], [145.8, 147], [160.6, 161.8]], minSnr: 7.5, level: 13 },
+      { file: 'aventador/aventador_onb_start_drive_ramps_stop_off_exhaust.wav', regions: [[241, 242.5], [350.3, 351.3], [487.3, 488.6]], minSnr: 16, level: 13 },
+    ],
+    src: 'ext', regions: [[20, 124]], count: 14, minExcess: 12, rate: 16, burst: 7, peak: 8, from: 0.38, quick: 0.26, shift: 1, limiter: 0.5, gain: 2.4 },
   // Real cold start: starter, catch, settle, then the exhaust flaps open into the full idle.
   start: {
     src: 'ext',

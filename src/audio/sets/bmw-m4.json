@@ -142,22 +142,64 @@
     "limiter": 0.5,
     "files": [
       {
-        "file": "pop_01.mp3",
-        "levelDb": 16.4,
+        "file": "pop_01.wav",
+        "levelDb": 14.8,
         "trimDb": 0,
-        "duration": 0.057
+        "duration": 0.063
       },
       {
-        "file": "pop_02.mp3",
-        "levelDb": 12.6,
+        "file": "pop_02.wav",
+        "levelDb": 15.1,
         "trimDb": 0,
-        "duration": 0.057
+        "duration": 0.064
       },
       {
-        "file": "pop_03.mp3",
-        "levelDb": 8.4,
+        "file": "pop_03.wav",
+        "levelDb": 16.2,
         "trimDb": 0,
-        "duration": 0.127
+        "duration": 0.066
+      },
+      {
+        "file": "pop_04.wav",
+        "levelDb": 14.8,
+        "trimDb": 0,
+        "duration": 0.102
+      },
+      {
+        "file": "pop_05.wav",
+        "levelDb": 13,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_06.wav",
+        "levelDb": 9.2,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_07.wav",
+        "levelDb": 12.9,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_08.wav",
+        "levelDb": 12.2,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_09.wav",
+        "levelDb": 11.9,
+        "trimDb": 0,
+        "duration": 0.061
+      },
+      {
+        "file": "pop_10.wav",
+        "levelDb": 10.4,
+        "trimDb": 0,
+        "duration": 0.061
       }
     ]
   },

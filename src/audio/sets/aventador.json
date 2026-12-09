@@ -174,76 +174,70 @@
     }
   ],
   "pops": {
+    "gain": 2.4,
     "rate": 26,
     "burst": 16,
+    "peak": 14,
+    "from": 0.36,
+    "quick": 0.22,
     "shift": 1,
     "limiter": 0.7,
     "files": [
       {
-        "file": "pop_01.mp3",
-        "levelDb": -2.6,
+        "file": "pop_01.wav",
+        "levelDb": 14.3,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.061
       },
       {
-        "file": "pop_02.mp3",
-        "levelDb": 5.5,
+        "file": "pop_02.wav",
+        "levelDb": 12.9,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.061
       },
       {
-        "file": "pop_03.mp3",
-        "levelDb": 6,
+        "file": "pop_03.wav",
+        "levelDb": 20.6,
         "trimDb": 0,
-        "duration": 0.107
+        "duration": 0.061
       },
       {
-        "file": "pop_04.mp3",
-        "levelDb": 12.8,
+        "file": "pop_04.wav",
+        "levelDb": 16.4,
         "trimDb": 0,
-        "duration": 0.143
+        "duration": 0.061
       },
       {
-        "file": "pop_05.mp3",
-        "levelDb": 13.4,
+        "file": "pop_05.wav",
+        "levelDb": 19.9,
         "trimDb": 0,
-        "duration": 0.141
+        "duration": 0.063
       },
       {
-        "file": "pop_06.mp3",
-        "levelDb": 3.2,
+        "file": "pop_06.wav",
+        "levelDb": 20.2,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.064
       },
       {
-        "file": "pop_07.mp3",
-        "levelDb": 0.4,
+        "file": "pop_07.wav",
+        "levelDb": 12.2,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.061
       },
       {
-        "file": "pop_08.mp3",
-        "levelDb": 14.5,
+        "file": "pop_08.wav",
+        "levelDb": 21.3,
         "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.066
       },
       {
-        "file": "pop_09.mp3",
-        "levelDb": 13.2,
+        "file": "pop_09.wav",
+        "levelDb": 19.9,
         "trimDb": 0,
-        "duration": 0.135
-      },
-      {
-        "file": "pop_10.mp3",
-        "levelDb": -1.2,
-        "trimDb": 0,
-        "duration": 0.183
+        "duration": 0.102
       }
-    ],
-    "from": 0.36,
-    "quick": 0.22,
-    "peak": 14,
-    "gain": 2.4
+    ]
   },
   "start": {
     "file": "start.mp3",

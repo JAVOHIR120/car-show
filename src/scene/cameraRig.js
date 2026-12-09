@@ -27,6 +27,8 @@ export class CameraRig {
     this.move = null;
     this.reducedMotion = false;
     this.onChange = null;
+    // off while something else owns the camera (the intro): no input, no damping, no moves
+    this.enabled = true;
 
     this._pointers = new Map();
     this._pinchStart = 0;
@@ -115,6 +117,7 @@ export class CameraRig {
   }
 
   update(dt) {
+    if (!this.enabled) return;
     if (this.move) {
       const m = this.move;
       m.t = Math.min(m.t + dt / m.duration, 1);
@@ -201,6 +204,7 @@ export class CameraRig {
   }
 
   _onDown(e) {
+    if (!this.enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     this.dom.setPointerCapture(e.pointerId);
     this._pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -239,6 +243,7 @@ export class CameraRig {
 
   _onWheel(e) {
     e.preventDefault();
+    if (!this.enabled) return;
     this._takeOver();
     const step = Math.exp(MathUtils.clamp(e.deltaY, -120, 120) * 0.0012);
     const nearest = Math.min(this.limits.minRadius, this.goal.radius);

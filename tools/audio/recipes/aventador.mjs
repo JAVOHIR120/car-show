@@ -49,7 +49,7 @@ export default {
   ],
   // Cracks on the overrun and at blips (241.4 s, 488 s, 141 s...): sharp and few, five in
   // three quarters of a second at most.
-  pops: { src: 'ex', regions: [[5, 262], [262, 520]], count: 10, minExcess: 15, rate: 26, burst: 16, peak: 14, from: 0.36, quick: 0.22, shift: 1, limiter: 0.7, gain: 2.4 },
+  pops: { raw: [{ src: 'ex', regions: [[5, 520]], minSnr: 10 }], src: 'ex', regions: [[5, 262], [262, 520]], count: 12, minExcess: 15, rate: 26, burst: 16, peak: 14, from: 0.36, quick: 0.22, shift: 1, limiter: 0.7, gain: 2.4 },
   // Starter, the V12 catching, then the cold fast idle; the loops take over from there.
   start: {
     src: 'ex',

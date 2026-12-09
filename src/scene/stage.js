@@ -44,7 +44,7 @@ export class Stage {
 
     const canvas = document.createElement('canvas');
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', '3D avtomobil ko‘rgazmasi');
+    canvas.setAttribute('aria-label', 'Car Show: the 3D picture');
     container.appendChild(canvas);
     this.canvas = canvas;
 
