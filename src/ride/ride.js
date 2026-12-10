@@ -23,11 +23,11 @@ const EXPOSURE = 0.6;
 
 // Camera places. Distances in metres on top of the car's own half length and height.
 const VIEWS = [
-  { id: 'chase', name: 'Ortdan', back: 4.4, up: 0.72, ahead: 3, lookUp: 0.95, fov: 52, follow: 5.5 },
-  { id: 'cabin', name: 'Salon', cabin: true, fov: 64 },
-  { id: 'close', name: 'Yaqin', back: 2.5, up: 0.06, ahead: 4, lookUp: 0.8, fov: 60, follow: 8 },
-  { id: 'hood', name: 'Kapot', mount: true, fov: 68 },
-  { id: 'high', name: 'Tepadan', back: 9.5, up: 5, ahead: 2, lookUp: 0.6, fov: 46, follow: 4 },
+  { id: 'chase', name: 'Chase', back: 4.4, up: 0.72, ahead: 3, lookUp: 0.95, fov: 52, follow: 5.5 },
+  { id: 'cabin', name: 'Cockpit', cabin: true, fov: 64 },
+  { id: 'close', name: 'Close', back: 2.5, up: 0.06, ahead: 4, lookUp: 0.8, fov: 60, follow: 8 },
+  { id: 'hood', name: 'Hood', mount: true, fov: 68 },
+  { id: 'high', name: 'High', back: 9.5, up: 5, ahead: 2, lookUp: 0.6, fov: 46, follow: 4 },
 ];
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -365,6 +365,7 @@ export class Ride {
     v.steer = s.steer;
     v.spin = s.spin;
     v.slip = s.slip;
+    v.slide = s.slide ?? 0;
     v._betaWas = s.rear;
     this.reverse = s.reverse;
     if (sim) {
@@ -404,6 +405,7 @@ export class Ride {
       steer: v.steer,
       spin: v.spin,
       slip: v.slip,
+      slide: v.slide,
       rear: v._rearSlip(sim.speed),
       speed: sim.speed,
       gear: sim.gear,
@@ -480,14 +482,14 @@ export class Ride {
         this._telClock = 0;
         const deg = (a) => `${Math.round(a * 57.3)}°`;
         hud.ride.telemetry([
-          ['Yon kuch', `${v.lateral.toFixed(2)} g`],
+          ['Lateral force', `${v.lateral.toFixed(2)} g`],
           ['Long. force', `${(sim.accel / 9.81).toFixed(2)} g`],
-          ['Drift burchagi', deg(Math.abs(v._rearSlip(sim.speed)))],
+          ['Drift angle', deg(Math.abs(v._rearSlip(sim.speed)))],
           ['Wheelspin', `${(v.spin * 3.6).toFixed(0)} km/h`],
           ['Body roll', `${(this.stage.car.body.rotation.z * 57.3).toFixed(1)}°`],
-          ['Rul', deg(v.steer)],
-          ['Oborot', `${Math.round(sim.rpm)}`],
-          ['Rejim', `${this.drift ? 'drift' : 'oddiy'} · ${this.manual ? 'MT' : 'AT'}`],
+          ['Steering', deg(v.steer)],
+          ['Revs', `${Math.round(sim.rpm)}`],
+          ['Mode', `${this.drift ? 'drift' : 'grip'} · ${this.manual ? 'MT' : 'AT'}`],
         ]);
       }
     }

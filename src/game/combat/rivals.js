@@ -246,7 +246,7 @@ export class Rival {
     // flat out from rest) within 1 km/h over the first 20 s; each rival then scales it by its pace.
     this.aMax = (drivetrain?.accel ?? 10.6) * 0.72 * spec.pace;
     this.drag = drivetrain?.drag ?? 0.00042;
-    this.grip = 8.9 * (0.94 + 0.06 * spec.pace);
+    this.grip = 10.9 * (0.94 + 0.06 * spec.pace); // the corner speeds it plans for, a little under the tyres' 11.8
     this.speed = 0;
     this.spinAngle = 0;
     this.lane = 0;

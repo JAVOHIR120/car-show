@@ -773,6 +773,7 @@ export function installDevTools(app) {
     let t = 0;
     let next = 0;
     const pending = [...shots].sort((a, b) => a.at - b.at);
+    let anom = { jump: 0, yawStep: 0, jolt: 0 };
     try {
       for (const part of script) {
         if (part.drift !== undefined && part.drift !== r.drift) app.hud.h.onDrift();
@@ -796,6 +797,14 @@ export function installDevTools(app) {
             const want = Math.atan2(tx - v.x, tz - v.z) - v.heading;
             const ang = Math.atan2(Math.sin(want), Math.cos(want));
             r.input.steer = Math.max(-1, Math.min(1, ang * 3.2));
+            if (part.keys) {
+              // a player on a keyboard: full lock or none, decided after a reaction time
+              const want = Math.abs(ang) > (part.dead ?? 0.02) ? Math.sign(ang) : 0;
+              r._keyQ = r._keyQ ?? [];
+              r._keyQ.push(want);
+              const lag = Math.round((part.react ?? 0.12) / dt);
+              r.input.steer = r._keyQ.length > lag ? r._keyQ.shift() : 0;
+            }
             let vmax = part.kmh ?? 400;
             for (let k = 0; k < 160; k += 4) {
               const q = (near.i + k) % c.count;
@@ -823,13 +832,22 @@ export function installDevTools(app) {
             r.input.gas = kmh < want ? 0.55 : 0;
             r.input.brake = kmh > want + 8 ? 0.6 : 0;
           }
+          const px = v.x, pz = v.z, ph = v.heading, ps = sim.speed;
           const state = app.frame(dt);
           state.viewer = stage.camera.position;
           app.car.update(dt, state, stage.reducedMotion);
           r.afterCar(dt);
           t += dt;
+          // what a player would see as a glitch: a jump of the car, a snap of its heading, a jolt
+          const moved = Math.hypot(v.x - px, v.z - pz);
+          const fair = (Math.max(Math.abs(ps), Math.abs(sim.speed)) + Math.abs(v.vy)) * dt;
+          anom.jump = Math.max(anom.jump, moved - fair);
+          anom.yawStep = Math.max(anom.yawStep, Math.abs(Math.atan2(Math.sin(v.heading - ph), Math.cos(v.heading - ph))));
+          anom.jolt = Math.max(anom.jolt, Math.abs(sim.speed - ps) / dt);
           if (t >= next - 1e-9) {
             next += every;
+            const snapA = anom;
+            anom = { jump: 0, yawStep: 0, jolt: 0 };
             log.push({
               t: +t.toFixed(2),
               kmh: +(sim.speed * 3.6).toFixed(1),
@@ -847,6 +865,14 @@ export function installDevTools(app) {
               x: +v.x.toFixed(1),
               z: +v.z.toFixed(1),
               hdg: deg(v.heading),
+              jump: +snapA.jump.toFixed(2),
+              yawStep: deg(snapA.yawStep),
+              jolt: +snapA.jolt.toFixed(1),
+              hp: r.combat?.player?.health !== undefined ? Math.round(r.combat.player.health) : null,
+              wreck: r.combat?.player?.wreck ? 1 : 0,
+              bump: +v.bump.toFixed(2),
+              edge: v.edge ? 1 : 0,
+              off: r.track ? +r.track.nearest(v.x, v.z, r.race?.index ?? -1).d?.toFixed?.(1) || 0 : 0,
             });
           }
           while (pending.length && t >= pending[0].at - 1e-9) {

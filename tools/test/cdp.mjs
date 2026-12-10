@@ -71,6 +71,13 @@ export async function connect(port, { timeoutMs = 60000 } = {}) {
       if (file) writeFileSync(file, buf);
       return buf;
     },
+    /** A key pressed and left down (several keys can be held at once), and let go. */
+    async keyDown(code, key, vk) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    },
+    async keyUp(code, key, vk) {
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    },
     async key(code, key, vk, holdMs = 60) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
       await sleep(holdMs);

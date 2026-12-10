@@ -336,6 +336,10 @@ class App {
         if (sim.state === 'running') this.audio.markRunning();
       }
     } else if (sim.state === 'running' || sim.state === 'starting') {
+      // In a race the key only starts the engine: a press of Enter on the grid or mid-race (out of
+      // a menu's habit) must not leave the car dead while the clock runs.
+      const race = this.ride?.active ? this.ride.race : null;
+      if (race && race.state !== 'finished') return;
       const lead = this.audio.stop() ?? 0.3;
       sim.spec.stopTime = lead + 0.4;
       sim.stop();

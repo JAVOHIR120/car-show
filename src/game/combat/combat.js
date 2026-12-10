@@ -65,7 +65,7 @@ class PlayerCar {
     return this.v.heading;
   }
   get vy() {
-    return this.v.vy;
+    return this.v.sideways(this.speed);
   }
   get length() {
     return this.v.length;
@@ -485,7 +485,7 @@ export class Combat {
   _vel(car) {
     const fx = Math.sin(car.heading);
     const fz = Math.cos(car.heading);
-    const s = car.speed;
+    const s = car.speed * (car.isPlayer ? Math.cos(car.v.slide) : 1); // along the body: a handbrake turn has some across
     return { x: fx * s + fz * car.vy, z: fz * s - fx * car.vy };
   }
 

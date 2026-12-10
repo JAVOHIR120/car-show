@@ -292,8 +292,9 @@ export class TyreMarks {
     const lx = fz;
     const lz = -fx;
     // the car's velocity over the ground
-    const gx = fx * speed + lx * v.vy;
-    const gz = fz * speed + lz * v.vy;
+    const side = v.sideways ? v.sideways(speed) : v.vy;
+    const gx = fx * speed * Math.cos(v.slide ?? 0) + lx * side;
+    const gz = fz * speed * Math.cos(v.slide ?? 0) + lz * side;
     const spinning = Math.min(1, spin / 5);
     for (const t of this.tracks) {
       const wx = v.x + lx * t.x + fx * t.z;

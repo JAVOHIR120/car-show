@@ -597,7 +597,7 @@ export class CarRig {
     const rollGoal = reducedMotion ? 0 : MathUtils.clamp(s.rollTorque, -1, 1) * 0.007 + lean;
     const pitchGoal = reducedMotion ? 0 : -ax * pitchBy;
     const kr = street ? 77 : 190;
-    const cr = street ? 7.4 : 15;
+    const cr = street ? 10.5 : 15; // 0.6 of critical: a quick left-right settles, it does not rock
     const kp = street ? 101 : 190;
     const cp = street ? 9 : 15;
     this._rollVel += (kr * (rollGoal - this._roll) - cr * this._rollVel) * dt;
