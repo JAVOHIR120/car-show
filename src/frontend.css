@@ -406,7 +406,7 @@
 }
 
 .fe-item.is-focus small {
-  max-height: 24px;
+  max-height: 44px; /* two lines in a narrow window */
   opacity: 1;
   margin-top: 4px;
 }
@@ -1352,4 +1352,580 @@
 /* no weapons in this race: no weapon keys in the key list */
 .ui.is-unarmed .keys .k-arm {
   display: none;
+}
+
+/* ================================================================ multiplayer
+   The way into a room (a name, host or join) and the room's lobby: the drivers on the left,
+   the host's event and the actions on the right. */
+.fe-mp__body {
+  position: absolute;
+  left: calc(var(--pad) * 1.6);
+  right: calc(var(--pad) * 1.6);
+  top: calc(var(--pad) * 1.4 + 170px);
+  bottom: calc(var(--pad) * 1.1 + 70px);
+  display: grid;
+  grid-template-columns: minmax(0, 760px) minmax(280px, 420px);
+  justify-content: space-between;
+  align-items: start;
+  gap: 40px;
+}
+
+.fe-mp__list .fe-item b {
+  font-size: clamp(30px, 2.8vw, 42px);
+}
+
+.fe-mp__entry {
+  cursor: text;
+}
+
+.fe-mp__field {
+  grid-column: 2;
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fe-mp__field input {
+  width: min(360px, 60%);
+  padding: 9px 14px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+  outline: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.fe-mp__field input::placeholder {
+  color: rgba(244, 245, 247, 0.22);
+}
+
+.fe-mp__field input:focus {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--accent);
+}
+
+.fe-mp__go {
+  padding: 0 20px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #120502;
+  background: var(--accent);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.fe-mp__side {
+  display: grid;
+  gap: 8px;
+  padding: 20px 22px;
+  background: var(--fe-glass);
+  border: 1px solid var(--fe-edge);
+}
+
+.fe-mp__side h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.fe-mp__rooms {
+  display: grid;
+  gap: 4px;
+}
+
+.fe-mp__room {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 14px;
+  border-left: 4px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.fe-mp__room b {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fe-mp__room small {
+  font-family: var(--font-text);
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.fe-mp__room.is-focus {
+  background: linear-gradient(90deg, rgba(255, 74, 28, 0.22), rgba(255, 74, 28, 0.04));
+  border-color: var(--accent);
+}
+
+.fe-mp__empty {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-faint);
+}
+
+.fe-mp__status {
+  position: absolute;
+  left: calc(var(--pad) * 1.6);
+  max-width: min(720px, 52vw);
+  bottom: calc(var(--pad) * 1.1 + 34px);
+  margin: 0;
+  min-height: 24px;
+  font-family: var(--font-text);
+  font-size: 17px;
+  color: var(--ink);
+}
+
+.fe-mp__status.is-err {
+  color: #ff8a6a;
+}
+
+.fe-mp__status.is-warn {
+  color: #ffd27a;
+}
+
+.fe-mp__status.is-busy::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 10px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: fe-spin 0.8s linear infinite;
+}
+
+@keyframes fe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* the lobby */
+.fe-lobby .fe-head h2 {
+  font-size: clamp(56px, 6vw, 96px);
+  letter-spacing: 0.12em;
+}
+
+.fe-lobby__body {
+  position: absolute;
+  left: calc(var(--pad) * 1.6);
+  right: calc(var(--pad) * 1.6);
+  top: calc(var(--pad) * 1.4 + 200px);
+  bottom: calc(var(--pad) * 1.1 + 70px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 460px);
+  gap: 36px;
+  align-items: start;
+}
+
+.fe-lobby__drivers {
+  background: var(--fe-glass);
+  border: 1px solid var(--fe-edge);
+  max-height: 100%;
+  overflow: auto;
+}
+
+.fe-lobby__title {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.fe-lobby__title b {
+  color: var(--ink);
+  letter-spacing: 0.1em;
+}
+
+.fe-lobby__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fe-lobby__list li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1.2fr) minmax(0, 1.3fr) 120px 64px;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.fe-lobby__list li.is-me {
+  background: linear-gradient(90deg, rgba(255, 74, 28, 0.16), transparent 70%);
+}
+
+.fe-lobby__paint {
+  width: 14px;
+  height: 28px;
+  background: var(--c, transparent);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+
+.fe-lobby__name {
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fe-lobby__name em {
+  margin-left: 10px;
+  font-style: normal;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+  vertical-align: 4px;
+}
+
+.fe-lobby__car {
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: 15px;
+  color: var(--ink-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fe-lobby__state {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.fe-lobby__state.is-ready {
+  color: #7be08a;
+}
+
+.fe-lobby__state.is-host {
+  color: var(--accent);
+}
+
+.fe-lobby__state.is-away {
+  color: #ffd27a;
+}
+
+.fe-lobby__ping {
+  font-family: var(--font-text);
+  font-size: 13px;
+  text-align: right;
+  color: var(--ink-faint);
+}
+
+.fe-lobby__ai .fe-lobby__name {
+  font-size: 18px;
+  color: var(--ink-faint);
+}
+
+.fe-lobby__side {
+  display: grid;
+  gap: 18px;
+}
+
+.fe-lobby__set {
+  padding: 8px 0;
+  background: var(--fe-glass);
+  border: 1px solid var(--fe-edge);
+}
+
+.fe-lobby__set .fe-row {
+  padding: 10px 20px;
+}
+
+.fe-lobby__set .fe-row__label {
+  font-size: 19px;
+}
+
+.fe-lobby__set .fe-seg button {
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+.fe-lobby__set.is-guest .fe-seg button:not(.is-on) {
+  opacity: 0.45;
+}
+
+.fe-lobby__set .fe-seg button:disabled {
+  cursor: default;
+}
+
+.fe-lobby__acts .fe-item b {
+  font-size: 30px;
+}
+
+.fe-lobby__acts .fe-item small {
+  grid-column: 1;
+}
+
+.fe-table tr.is-friend td:nth-child(2)::after {
+  content: 'FRIEND';
+  margin-left: 10px;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  vertical-align: 3px;
+}
+
+.fe-mp__body,
+.fe-lobby__body,
+.fe-lobby__drivers {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+/* A laptop's window (maximized, under 880 px tall): the same columns, closer together and
+   smaller, sized by the height. The smallest the program opens at is 1024x570. */
+@media (max-height: 880px) {
+  .fe-mp .fe-head h2 {
+    font-size: clamp(34px, 6vh, 52px);
+  }
+
+  .fe-lobby .fe-head h2 {
+    font-size: clamp(44px, 8vh, 72px);
+  }
+
+  .fe-mp .fe-head p,
+  .fe-lobby .fe-head p {
+    font-size: 14px;
+  }
+
+  .fe-mp__body {
+    top: calc(var(--pad) * 1.4 + clamp(96px, 15vh, 140px));
+    bottom: calc(var(--pad) + 58px);
+    overflow: auto;
+  }
+
+  .fe-lobby__body {
+    top: calc(var(--pad) * 1.4 + clamp(112px, 19vh, 170px));
+    bottom: calc(var(--pad) + 58px);
+    gap: 24px;
+  }
+
+  .fe-mp__list .fe-item,
+  .fe-lobby__acts .fe-item {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .fe-mp__list .fe-item b,
+  .fe-lobby__acts .fe-item b {
+    font-size: clamp(21px, 4vh, 30px);
+  }
+
+  .fe-mp__list .fe-item small,
+  .fe-lobby__acts .fe-item small {
+    font-size: 13px;
+  }
+
+  .fe-mp__field {
+    margin-top: 4px;
+  }
+
+  .fe-mp__field input {
+    padding: 4px 10px;
+    font-size: clamp(16px, 2.9vh, 22px);
+  }
+
+  .fe-lobby__list li {
+    padding: 6px 16px;
+  }
+
+  .fe-lobby__name {
+    font-size: 20px;
+  }
+
+  .fe-lobby__set {
+    padding: 2px 0;
+  }
+
+  .fe-lobby__set .fe-row {
+    padding: 6px 16px;
+  }
+
+  .fe-lobby__set .fe-row__label {
+    font-size: 16px;
+  }
+
+  .fe-lobby__set .fe-row__label small {
+    display: none;
+  }
+
+  .fe-lobby__side {
+    gap: 10px;
+  }
+
+  .fe-mp__status {
+    bottom: calc(var(--pad) + 28px);
+    font-size: 15px;
+  }
+
+  /* the results: the table on the left, the ways on stacked at the right */
+  .fe-results .fe-head h2 {
+    font-size: clamp(36px, 6.4vh, 56px);
+  }
+
+  .fe-results__hero {
+    top: calc(var(--pad) * 1.4 + clamp(96px, 15vh, 140px));
+  }
+
+  .fe-place {
+    font-size: clamp(56px, 10vh, 96px);
+  }
+
+  .fe-results__hero span {
+    font-size: 22px;
+  }
+
+  .fe-table {
+    top: calc(var(--pad) * 1.4 + clamp(176px, 29vh, 270px));
+    right: calc(var(--pad) * 1.6 + 290px);
+  }
+
+  .fe-table th {
+    padding: 7px 14px;
+    font-size: 11px;
+  }
+
+  .fe-table td {
+    padding: clamp(3px, 0.7vh, 7px) 14px;
+    font-size: clamp(15px, 2.6vh, 20px);
+  }
+
+  .fe-table td:first-child {
+    width: 50px;
+  }
+
+  .fe-results .fe-list--row {
+    flex-direction: column;
+    align-items: stretch;
+    width: 260px;
+  }
+
+  .fe-results .fe-list--row .fe-item b {
+    font-size: 24px;
+  }
+
+  .fe-results .fe-list--row .fe-item.is-focus {
+    transform: translateX(-4px);
+  }
+}
+
+/* the smallest windows: the lines under the titles go */
+@media (max-height: 600px) {
+  .fe-side {
+    gap: 3vh;
+  }
+
+  .fe-main .fe-item b {
+    font-size: 30px;
+  }
+
+  .fe-mp .fe-head p,
+  .fe-lobby .fe-head p {
+    display: none;
+  }
+
+  .fe-mp__body {
+    top: calc(var(--pad) * 1.4 + 80px);
+  }
+
+  .fe-lobby__body {
+    top: calc(var(--pad) * 1.4 + 92px);
+  }
+}
+
+@media (max-width: 1100px) {
+  .fe-mp__body {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 340px);
+    gap: 24px;
+  }
+
+  .fe-lobby__body {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: 20px;
+  }
+
+  .fe-lobby__list li {
+    grid-template-columns: 12px minmax(0, 1fr) minmax(0, 1fr) 96px 48px;
+    gap: 10px;
+  }
+
+  .fe-lobby__state {
+    font-size: 13px;
+  }
+}
+
+/* ================================================================ names over friends' cars */
+.ui > .net-tags {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.net-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  will-change: transform, opacity;
+}
+
+.net-tag b {
+  padding: 2px 9px 1px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(6, 7, 10, 0.62);
+  border-bottom: 2px solid var(--c, var(--accent));
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.net-tag i {
+  width: 46px;
+  height: 3px;
+  background: var(--c, var(--accent));
+  transform-origin: left center;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
+#ui.is-quiet .net-tags {
+  opacity: 0;
 }

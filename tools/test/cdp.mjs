@@ -5,13 +5,14 @@ import { writeFileSync } from 'node:fs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function connect(port, { timeoutMs = 60000 } = {}) {
+export async function connect(port, { timeoutMs = 60000, match = null } = {}) {
   const until = Date.now() + timeoutMs;
   let target = null;
   while (!target && Date.now() < until) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-      target = list.find((t) => t.type === 'page');
+      // the first page, or the one `match` picks (a test with two windows)
+      target = list.find((t) => t.type === 'page' && (!match || match(t)));
     } catch {
       /* not up yet */
     }

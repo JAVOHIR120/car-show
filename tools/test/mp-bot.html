@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Car Show · room bot</title>
+    <style>
+      body {
+        margin: 10px;
+        font: 12px/1.35 ui-monospace, Consolas, monospace;
+        color: #ccc;
+        background: #111;
+      }
+    </style>
+  </head>
+  <body>
+    <pre id="out">loading</pre>
+    <script type="module">
+      // A friend for the online room test (tools/test/mp-online.mjs), in a small window of its own:
+      // it joins a room by its code, or opens one, through the same src/net/session.js the game
+      // uses. As a guest it readies and, once the test hands it the track's numbers, drives a lap
+      // along the centre line (closed form, so where it is at any instant is known) and fires a
+      // rocket at the host from behind. As a host it only keeps the room; the test drives the rest.
+      import { Session } from '/src/net/session.js';
+
+      const B = (window.bot = { heard: { s: {}, t: {} }, start: null, goAt: null, fired: null, finished: null, closed: null, sent: 0 });
+      const listen = (s) => {
+        B.s = s;
+        s.on('start', (m) => {
+          B.start = m;
+          if (!s.isHost) s.send({ t: 'loaded', seq: m.seq });
+        });
+        s.on('race', (m) => {
+          if (m.t === 's') {
+            B.heard.s[m.c[0]] = (B.heard.s[m.c[0]] ?? 0) + 1;
+            if (m.c[0] === 'p0') B.hostCar = m.c;
+            return;
+          }
+          (B.heard.t[m.t] ??= []).push(m);
+        });
+        s.on('closed', (why) => (B.closed = why));
+      };
+      B.join = async (code, me) => {
+        listen(await Session.join('online', code, me));
+        return B.s.me;
+      };
+      B.host = async (me) => {
+        listen(await Session.host('online', me));
+        return B.s.code;
+      };
+
+      const A = 8;
+      const VMAX = 34;
+      const dist = (t) => (t <= 0 ? 0 : t < VMAX / A ? (A * t * t) / 2 : (VMAX * VMAX) / (2 * A) + VMAX * (t - VMAX / A));
+      const speed = (t) => (t <= 0 ? 0 : Math.min(VMAX, A * t));
+      B.drive = (T) => {
+        const at = (s) => {
+          const f = T.slot.i + s / T.step;
+          const i0 = Math.floor(f);
+          const u = f - i0;
+          const a = ((i0 % T.n) + T.n) % T.n;
+          const b = (a + 1) % T.n;
+          const L = (p, q) => p + (q - p) * u;
+          return { x: L(T.x[a] + T.nx[a] * T.slot.off, T.x[b] + T.nx[b] * T.slot.off), z: L(T.z[a] + T.nz[a] * T.slot.off, T.z[b] + T.nz[b] * T.slot.off) };
+        };
+        B.pose = (t) => {
+          const s = dist(t);
+          const p = at(s);
+          const q = at(s + 2);
+          const r = at(s - 2);
+          return { ...p, h: Math.atan2(q.x - r.x, q.z - r.z), s };
+        };
+        const toLine = ((T.startI - T.slot.i + T.n) % T.n) * T.step;
+        const lapM = toLine + T.n * T.step;
+        const s = B.s;
+        clearInterval(B.tick);
+        B.tick = setInterval(() => {
+          const now = s.now();
+          const lights = (B.heard.t.lights ?? []).find((m) => m.seq === B.start.seq);
+          if (lights) B.goAt = lights.at[5];
+          const t = B.goAt ? (now - B.goAt) / 1000 : 0;
+          const p = B.pose(t);
+          const p2 = B.pose(t + 0.05);
+          const yr = Math.atan2(Math.sin(p2.h - p.h), Math.cos(p2.h - p.h)) / 0.05 || 0;
+          if (p.s >= lapM && !B.finished) {
+            B.finished = t;
+            s.send({ t: 'f', seq: B.start.seq, total: t, laps: [t] });
+          }
+          const prog = Math.round(-toLine / T.step + p.s / T.step);
+          s.sendCar([s.me, Math.round(now), +p.x.toFixed(2), +p.z.toFixed(2), +p.h.toFixed(3), +speed(t).toFixed(2), 0, +yr.toFixed(3), 0, B.finished ? 2 : 0, 100, 0, 0, 0, prog, t < VMAX / A ? A : 0, 0, 0, 0, 0, 5200]);
+          B.sent++;
+          // a rocket at the host when the bot comes up behind it
+          const h = B.hostCar;
+          if (!B.fired && h && t > 8) {
+            const hx = h[2] - p.x;
+            const hz = h[3] - p.z;
+            if (Math.hypot(hx, hz) < 110 && hx * Math.sin(p.h) + hz * Math.cos(p.h) > 0) {
+              B.fired = { t, d: Math.hypot(hx, hz) };
+              s.send({ t: 'fire', seq: B.start.seq, w: 'lochin', b: 0, id: `${s.me}.1`, x: +p.x.toFixed(2), z: +p.z.toFixed(2), h: +p.h.toFixed(3), sp: speed(t), tg: 'p0' });
+            }
+          }
+        }, 1000 / 30);
+      };
+      B.stop = () => clearInterval(B.tick);
+
+      const out = document.getElementById('out');
+      setInterval(() => {
+        const s = B.s;
+        out.textContent = JSON.stringify(
+          { me: s?.me ?? null, host: !!s?.isHost, code: s?.code ?? null, state: s?.state ?? null, players: s?.list?.().map((p) => `${p.name}${p.ready ? '+' : ''} ${p.ping}ms`) ?? [], sent: B.sent, heard: B.heard.s, events: Object.fromEntries(Object.entries(B.heard.t).map(([k, v]) => [k, v.length])), closed: B.closed },
+          null,
+          1,
+        );
+      }, 500);
+      B.ready = true;
+    </script>
+  </body>
+</html>

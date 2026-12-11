@@ -2,6 +2,10 @@
 // other, health, wrecks and the way back onto the track, the weapon pods at fixed places round the
 // lap, the weapons, the AI that uses them, the rivals' engines, the screen. Called once a frame by
 // the race after the player's car has moved.
+//
+// In a room of friends (src/net) every car has one game that drives it: its owner. A car marked
+// `local` is this game's (the player's own, and on the host the AI); the others follow the net.
+// Damage, walls, pods and wrecks are worked out by a car's owner alone; the others show them.
 import { Box3, Color, Group, PointLight, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3 } from 'three';
 import { model } from '../assets.js';
 import { assetUrl, withRetry } from '../../assetUrl.js';
@@ -36,6 +40,7 @@ class PlayerCar {
   constructor(race) {
     this.race = race;
     this.isPlayer = true;
+    this.local = true;
     this.name = 'YOU';
     this.mass = 1600;
     this.reset();
@@ -116,6 +121,9 @@ export class Combat {
     this.weapons = new Weapons(this);
     this.player = new PlayerCar(race);
     this.rivals = [];
+    this.humans = new Map(); // a room's friends: their cars, by player id (src/net)
+    this._field = [];
+    this.net = null; // the race's link to a room (src/net/netRace.js), or none
     this.pods = [];
     this.lights = [];
     this.loaded = false;
@@ -144,6 +152,7 @@ export class Combat {
       this.rivals.push(r);
       this.group.add(r.root);
     });
+    this._field = this.rivals;
     this._cars = [this.player, ...this.rivals];
     await this._pods();
     // two lights for the blasts: always there (a light coming and going recompiles every material)
@@ -242,12 +251,7 @@ export class Combat {
     this.player.reset();
     this.player.finishTime = null;
     const rules = this.rules;
-    this._cars = rules.rivals ? [this.player, ...this.rivals] : [this.player];
-    // the grid round the player's slot
-    const mine = this.race.playerSlot ?? 0;
-    const free = t.slots.map((s, k) => k).filter((k) => k !== mine);
-    this.rivals.forEach((r, k) => {
-      const slot = t.slots[free[k]];
+    const grid = (r, slot) => {
       r.reset();
       r.lapsDone = 0;
       r.lapStart = 0;
@@ -255,14 +259,99 @@ export class Combat {
       r.finishTime = null;
       const wrapd = ((slot.i - t.startI + n / 2) % n + n) % n - n / 2;
       r.place(slot.x, slot.z, slot.heading, slot.i, wrapd);
-      r.root.visible = rules.rivals;
-    });
+    };
+    for (const h of this.humans.values()) h.root.visible = false;
+    if (this.net) {
+      // a room's race: the field the host sent, each car on its slot
+      this._field = this._netField(grid);
+    } else {
+      this._field = rules.rivals ? this.rivals : [];
+      // the grid round the player's slot
+      const mine = this.race.playerSlot ?? 0;
+      const free = t.slots.map((s, k) => k).filter((k) => k !== mine);
+      this.rivals.forEach((r, k) => {
+        r.local = true;
+        grid(r, t.slots[free[k]]);
+        r.root.visible = rules.rivals;
+      });
+    }
+    this._cars = [this.player, ...this._field];
+    this._live = new Set(this._cars);
     for (const p of this.pods) this._podOn(p, rules.weapons);
     this.paused = false;
-    for (const e of this.engines) e.out.gain.value = rules.rivals ? 0.42 : 0;
+    for (const e of this.engines) e.out.gain.value = 0.42;
     this.hud?.show(true);
     this.hud?.rules(rules);
     this.hud?.weapons(this.player.weapons);
+  }
+
+  /**
+   * The field of a room's race (the host's start message): the friends' cars, driven by their own
+   * games, and the AI, driven by the host's (on a guest it follows the net like a friend's car).
+   */
+  _netField(grid) {
+    const net = this.net;
+    const t = this.track;
+    const field = [];
+    this.player.netId = net.me;
+    for (const r of this.rivals) r.root.visible = false;
+    for (const e of net.field) {
+      if (e.id === net.me) continue;
+      const r = e.ai != null ? this.rivals[e.ai] : this._human(e);
+      if (!r) continue;
+      r.local = e.ai != null && net.isHost;
+      r.netId = e.id;
+      r.net = null;
+      r.netErr = null;
+      r.netRpm = 0;
+      grid(r, t.slots[e.slot]);
+      r.root.visible = true;
+      field.push(r);
+    }
+    return field;
+  }
+
+  /** A friend's car: the body of the car they chose, in their paint, with its engine. */
+  _human(e) {
+    const key = `${e.car}|${e.paint}`;
+    let r = this.humans.get(e.id);
+    if (r && r.humanKey !== key) {
+      this.dropHuman(e.id);
+      r = null;
+    }
+    if (!r) {
+      const tmpl = this.garage.templates.get(e.car);
+      if (!tmpl) return null;
+      r = new Rival({ name: e.name, car: e.car, paint: e.paint, pace: 1, aggression: 0 }, tmpl, this.track, null);
+      r.human = true;
+      r.humanKey = key;
+      this.humans.set(e.id, r);
+      this.group.add(r.root);
+      this._engineFor(r);
+    }
+    r.name = e.name;
+    r.spec.name = e.name;
+    return r;
+  }
+
+  /** A friend left the room: their car goes. */
+  dropHuman(id) {
+    const r = this.humans.get(id);
+    if (!r) return;
+    r.wreck?.fire?.stop();
+    const k = this.engines.findIndex((e) => e.r === r);
+    if (k >= 0) {
+      for (const v of this.engines[k].voices) v.src.stop();
+      this.engines[k].out.disconnect();
+      this.engines.splice(k, 1);
+    }
+    r.dispose();
+    this.humans.delete(id);
+    if (this._field.includes(r)) {
+      this._field = this._field.filter((x) => x !== r);
+      this._cars = [this.player, ...this._field];
+      this._live = new Set(this._cars);
+    }
   }
 
   /** Off the track (back to the garage): quiet, nothing in flight, the screen hidden. */
@@ -276,6 +365,7 @@ export class Combat {
     }
     this.sfx.stopAll();
     for (const e of this.engines) e.out.gain.value = 0;
+    for (const h of this.humans.values()) h.root.visible = false;
     this.hud?.show(false);
   }
 
@@ -315,9 +405,9 @@ export class Combat {
     this._screen();
   }
 
-  /** The rivals in this race (none in a time attack). */
+  /** The other cars in this race (none in a time attack; in a room, the friends and the AI). */
   get field() {
-    return this.rules.rivals ? this.rivals : [];
+    return this._field;
   }
 
   /** One step of the fight's world. */
@@ -327,6 +417,10 @@ export class Combat {
     const field = this.field;
     const pods = this.rules.weapons ? this.pods : null;
     for (const r of field) {
+      if (r.local === false) {
+        this.net.follow(r);
+        continue;
+      }
       const gap = (r.progress - pp) * this.track.centre.step;
       const band = gap > 150 ? 0.94 : gap < -150 ? 1.05 : 1;
       r.drive(dt, { cars: this._cars, go, band, pods });
@@ -354,18 +448,23 @@ export class Combat {
     if (!race || !(race.state === 'go' || race.state === 'finished')) return;
     const n = this.track.centre.count;
     for (const r of field) {
+      if (r.local === false) continue; // a friend's game times its own laps
       const done = Math.floor(r.progress / n);
       if (done <= r.lapsDone || r.progress <= 0) continue;
       r.lapTimes.push(race.time - r.lapStart);
       r.lapStart = race.time;
       r.lapsDone = done;
-      if (done >= this.race.laps && r.finishTime == null) r.finishTime = race.time;
+      if (done >= this.race.laps && r.finishTime == null) {
+        r.finishTime = race.time;
+        this.net?.finished(r, r.finishTime, r.lapTimes);
+      }
     }
   }
 
   /** The player is home (the race's own clock, to the thousandth). */
   playerFinished(total) {
     this.player.finishTime = total;
+    this.net?.finished(this.player, total, this.race.race?.lapTimes);
   }
 
   /**
@@ -390,6 +489,7 @@ export class Combat {
         name: car.isPlayer ? 'YOU' : car.name,
         car: `${model.make} ${model.name}`,
         isPlayer: !!car.isPlayer,
+        human: !!car.human,
         time,
         projected,
         bestLap: laps_?.length ? Math.min(...laps_) : NaN,
@@ -411,6 +511,8 @@ export class Combat {
       for (let b = a + 1; b < cars.length; b++) {
         const B = cars[b];
         if (B.wreck || B.ghost > 0) continue;
+        // two cars of other games: theirs to settle
+        if (A.local === false && B.local === false) continue;
         const dx = B.x - A.x;
         const dz = B.z - A.z;
         if (dx * dx + dz * dz > 49) continue;
@@ -431,16 +533,17 @@ export class Combat {
         const mb = B.mass;
         const sa = mb / (ma + mb);
         const sb = ma / (ma + mb);
-        this._shift(A, -best.nx * best.pen * sa, -best.nz * best.pen * sa);
-        this._shift(B, best.nx * best.pen * sb, best.nz * best.pen * sb);
+        // each game moves its own cars; the other side does the same on its own
+        if (A.local !== false) this._shift(A, -best.nx * best.pen * sa, -best.nz * best.pen * sa);
+        if (B.local !== false) this._shift(B, best.nx * best.pen * sb, best.nz * best.pen * sb);
         const va = this._vel(A);
         const vb = this._vel(B);
         const rel = (vb.x - va.x) * best.nx + (vb.z - va.z) * best.nz; // < 0: closing
         if (rel >= 0) continue;
         const e = 0.22;
         const j = (-(1 + e) * rel) / (1 / ma + 1 / mb);
-        A.push((-j * best.nx) / ma, (-j * best.nz) / ma);
-        B.push((j * best.nx) / mb, (j * best.nz) / mb);
+        if (A.local !== false) A.push((-j * best.nx) / ma, (-j * best.nz) / ma);
+        if (B.local !== false) B.push((j * best.nx) / mb, (j * best.nz) / mb);
         // a blow off the centre turns the car
         const turn = (car, sign) => {
           const fx = Math.sin(car.heading);
@@ -449,8 +552,8 @@ export class Combat {
           const side = best.nx * fz - best.nz * fx;
           car.kick(((sign * along * side * j) / (car.mass * 2.2)) * 0.9);
         };
-        turn(A, -1);
-        turn(B, 1);
+        if (A.local !== false) turn(A, -1);
+        if (B.local !== false) turn(B, 1);
         const hard = -rel;
         if (hard > 2.5) {
           const dmg = Math.min(22, (hard - 2.5) * 1.5);
@@ -498,7 +601,7 @@ export class Combat {
   // --- damage, wrecks, the way back ----------------------------------------------------------------
 
   _damage(car, dmg, from, kind) {
-    if (dmg <= 0 || car.wreck || car.ghost > 0) return;
+    if (dmg <= 0 || car.wreck || car.ghost > 0 || car.local === false) return;
     car.health -= dmg;
     if (car.isPlayer) this.hud.hurt();
     if (car.health <= 0) this._wreck(car, from, kind);
@@ -510,11 +613,14 @@ export class Combat {
    */
   hit(target, dmg, from, kind, o = {}) {
     if (target.wreck || target.ghost > 0) return;
+    // a car another game drives: that game decides; here only what it will show
+    if (target.local === false) return this._hitFar(target, from, o);
     if (target.shield > 0) {
       target.shield = 0;
       this.fx.zap(target.x, 1, target.z, 1.3);
       this.sfx.play('reflect', target.x, 1, target.z, { gain: 0.9 });
       this._feed(from, target, kind, 'qalqon');
+      this.net?.hitReport(target, from, kind, 0, 'qalqon');
       return;
     }
     if (target.mirror > 0 && from && from !== target) {
@@ -524,6 +630,8 @@ export class Combat {
       if (o.shot) this.weapons.reflect(o.shot, target);
       else this.hit(from, dmg, target, kind, { ...o, push: o.push ? [-o.push[0], -o.push[1]] : undefined, shot: null });
       this._feed(target, from, 'kozgu');
+      // a blow without a shot (the shock wave) goes back to a friend's car through its own game
+      this.net?.hitReport(target, from, kind, 0, 'kozgu', o.shot ? 0 : dmg);
       return;
     }
     if (o.push) target.push(o.push[0], o.push[1]);
@@ -536,6 +644,42 @@ export class Combat {
     if (from?.isPlayer && target !== from) this.hud.marker(`−${Math.round(Math.min(was, dmg))}`, ARSENAL[kind]?.color ?? '#ffd27a');
     if (target.isPlayer) this.race.stage.shake?.(0.5);
     if (!target.wreck) this._feed(from, target, kind);
+    this.net?.hitReport(target, from, kind, Math.min(was, dmg), null);
+  }
+
+  /**
+   * A shot or a blast reached a car another game drives. Its game decides the damage; this one
+   * shows what that game will do with a shield or a mirror up (the same timers, from the net), so
+   * a rocket on a friend's mirror turns back here too.
+   */
+  _hitFar(target, from, o) {
+    if (target.shield > 0) {
+      target.shield = 0;
+      this.fx.zap(target.x, 1, target.z, 1.3);
+      this.sfx.play('reflect', target.x, 1, target.z, { gain: 0.9 });
+      return;
+    }
+    if (target.mirror > 0 && o.shot && from !== target) {
+      target.mirror = 0;
+      this.sfx.play('reflect', target.x, 1, target.z, { gain: 1 });
+      this.fx.zap(target.x, 1, target.z, 1);
+      this.weapons.reflect(o.shot, target);
+    }
+  }
+
+  /**
+   * Another game's car took a hit from this game's car (its game's report): the marker and the
+   * line in the feed here, and a mirror's blow sent back onto this game's car.
+   */
+  reported(target, from, kind, dmg, blocked, back) {
+    if (!target || !from) return;
+    if (blocked) {
+      this._feed(from, target, kind, blocked);
+      if (blocked === 'kozgu' && back > 0 && from.local !== false) this.hit(from, back, target, kind, {});
+      return;
+    }
+    if (from.isPlayer && dmg > 0) this.hud.marker(`−${Math.round(dmg)}`, ARSENAL[kind]?.color ?? '#ffd27a');
+    if (!target.wreck) this._feed(from, target, kind);
   }
 
   _wreck(car, from, kind) {
@@ -543,7 +687,8 @@ export class Combat {
     car.wreck = { t: 0, from };
     car.weapons = [null, null];
     car.shield = car.mirror = car.boost = 0;
-    if (!car.air) car.air = { t: 0, vy: 9, y: 0, rx: 0, rz: 0, wx: rand(-3, 3), wz: rand(-5, 5) };
+    // a far car's tumble comes from its own game
+    if (!car.air && car.local !== false) car.air = { t: 0, vy: 9, y: 0, rx: 0, rz: 0, wx: rand(-3, 3), wz: rand(-5, 5) };
     this.fx.explosion(car.x, 0, car.z, 1.25);
     this.flash(car.x, 1.6, car.z, 1.5);
     this.sfx.play(['explosion_large', 'explosion_whoosh'], car.x, 1, car.z, { gain: 1.4, near: 16, far: 2000 });
@@ -556,6 +701,23 @@ export class Combat {
     this.hud.feed(by ? `<em style="color:${ARSENAL[kind]?.color ?? '#ffb070'}">${by}</em> → ${who} <em>WRECKED</em>` : `${who} <em>WRECKED</em>`);
     if (car.isPlayer) this.race.app.hud.ride.banner('WRECKED', 1800, 'warn', 'back on the track in a moment…');
     if (from?.isPlayer && car !== from) this.hud.marker('WRECKED!', '#ff7a3a');
+    if (car.local !== false) this.net?.wrecked(car, from, kind);
+  }
+
+  /** Another game's car was wrecked (its game's word): the blast and the fire here. */
+  wreckedFar(car, from, kind) {
+    if (!car || car.wreck) return;
+    this._wreck(car, from, kind);
+  }
+
+  /** Another game's car is back on the road. */
+  respawnedFar(car, hp = 100) {
+    if (!car) return;
+    car.wreck?.fire?.stop();
+    car.wreck = null;
+    car.health = hp;
+    car.ghost = 2.5;
+    this.sfx.play('repair', car.x, 1, car.z, { gain: 0.3 });
   }
 
   _wrecks(dt) {
@@ -564,6 +726,12 @@ export class Combat {
       const w = car.wreck;
       if (!w) continue;
       w.t += dt;
+      if (car.local === false) {
+        // a far car slides and comes back by its own game's word
+        w.burn?.(dt);
+        w.fire?.set(car.x, 0.8, car.z);
+        continue;
+      }
       // the wreck slides to a stop
       if (car.isPlayer) {
         const sim = this.race.app.sim;
@@ -579,7 +747,7 @@ export class Combat {
   }
 
   /** Back on the road 25 m behind the wreck, pointing the right way, for a moment untouchable. */
-  _respawn(car) {
+  _respawn(car, hp = 100) {
     const t = this.track;
     const c = t.centre;
     const n = c.count;
@@ -592,7 +760,7 @@ export class Combat {
     car.wreck?.fire?.stop();
     car.wreck = null;
     car.air = null;
-    car.health = 100;
+    car.health = hp;
     car.ghost = 2.5;
     if (car.isPlayer) {
       const race = this.race;
@@ -611,13 +779,32 @@ export class Combat {
       car.speed = 8;
     }
     this.sfx.play('repair', x, 1, z, { gain: car.isPlayer ? 0.6 : 0.3 });
+    this.net?.respawned(car);
+  }
+
+  /**
+   * R in a room's race (no rewinding the shared clock): back on the road a little behind, the
+   * way a wreck comes back, once every few seconds.
+   */
+  recover() {
+    const p = this.player;
+    if (p.wreck || (this._recoverT ?? 0) > performance.now()) return false;
+    this._recoverT = performance.now() + 4000;
+    p.air = null;
+    // a way back onto the road, not a repair: the damage stays
+    this._respawn(p, p.health);
+    return true;
   }
 
   /** A car in the air after a blast: it rises, tumbles a little and lands; the body is posed so. */
   _poseAir(car, dt) {
     const root = car.isPlayer ? car.root : car.tilt;
     if (!root) return;
+    if (car.local === false) return this._poseFar(car, root);
     const a = car.air;
+    car.lift = 0;
+    car.tiltX = 0;
+    car.tiltZ = 0;
     if (!a) {
       // on its wheels (the race poses the player's car each frame by heading alone)
       if (car.isPlayer) {
@@ -678,6 +865,28 @@ export class Combat {
       }
     }
     root.position.y = Math.max(0, a.y) - low;
+    // the pose as the other games in a room draw it
+    car.lift = root.position.y;
+    car.tiltX = a.rx * settle;
+    car.tiltZ = a.rz * settle;
+  }
+
+  /** A far car in the air (a blast, a wreck): the lift and the tumble its own game drew. */
+  _poseFar(car, root) {
+    const n = car.net;
+    const up = n && (n.lift > 0.005 || Math.abs(n.ax) > 0.005 || Math.abs(n.az) > 0.005);
+    if (!up) {
+      if (car.air?.net) {
+        car.air = null;
+        root.position.y = 0;
+        root.rotation.set(0, 0, 0);
+      }
+      return;
+    }
+    if (!car.air?.net) car.air = { net: true, y: 0 };
+    car.air.y = n.lift;
+    root.rotation.set(n.ax, 0, n.az);
+    root.position.y = n.lift;
   }
 
   /**
@@ -704,6 +913,7 @@ export class Combat {
   /** Walls hurt too: the harder the blow, the more. */
   _wallDamage() {
     for (const car of this._cars) {
+      if (car.local === false) continue;
       const b = car.isPlayer ? car.v.bump : car.vehicle.bump;
       const was = car._bumpWas ?? 0;
       car._bumpWas = b;
@@ -850,13 +1060,14 @@ export class Combat {
     for (const p of this.pods) {
       if (!p.active) continue;
       for (const car of this._cars) {
-        if (car.wreck) continue;
+        if (car.wreck || car.local === false) continue;
         if (Math.hypot(car.x - p.x, car.z - p.z) > 2.9) continue;
         const free = car.weapons.indexOf(null);
         if (free < 0) continue;
         car.weapons[free] = p.id;
         this._podOn(p, false);
         p.back = POD_BACK;
+        this.net?.pod(this.pods.indexOf(p), car);
         this.fx.spawn('burst', { x: p.x, y: 1.3, z: p.z, life: 0.25, size0: 2.5, size1: 6, bright: 3, tint: new Color(ARSENAL[p.id].color) });
         if (car.isPlayer) {
           this.sfx.near(['pickup_a', 'pickup_b'], { gain: 0.7 });
@@ -867,6 +1078,16 @@ export class Combat {
         break;
       }
     }
+  }
+
+  /** A pod taken in another game: gone here too, back at the same time. */
+  podTaken(k) {
+    const p = this.pods[k];
+    if (!p?.active) return;
+    this._podOn(p, false);
+    p.back = POD_BACK;
+    this.fx.spawn('burst', { x: p.x, y: 1.3, z: p.z, life: 0.25, size0: 2.5, size1: 6, bright: 3, tint: new Color(ARSENAL[p.id].color) });
+    this.sfx.play('pickup_a', p.x, 1, p.z, { gain: 0.35 });
   }
 
   // --- firing --------------------------------------------------------------------------------------
@@ -917,7 +1138,7 @@ export class Combat {
 
   /** The rivals' hands: what to fire, when, at whom. */
   _ai(r, dt) {
-    if (!this.rules.weapons || r.wreck || !(this.race.race?.state === 'go' || this.race.race?.state === 'finished')) return;
+    if (r.local === false || !this.rules.weapons || r.wreck || !(this.race.race?.state === 'go' || this.race.race?.state === 'finished')) return;
     r.think -= dt;
     if (r.think > 0) return;
     r.think = rand(0.25, 0.55);
@@ -993,7 +1214,16 @@ export class Combat {
     const ctx = this.race.app.audio.ctx;
     const sounds = await this.garage.loadSounds(ctx);
     if (!this.loaded || this.disposed) return;
-    for (const r of this.rivals) {
+    this._sounds = sounds;
+    for (const r of [...this.rivals, ...this.humans.values()]) this._engineFor(r);
+  }
+
+  /** A car's engine: four of its recordings across the revs, placed where the car is. */
+  _engineFor(r) {
+    const sounds = this._sounds;
+    if (!sounds || this.engines.some((e) => e.r === r)) return;
+    const ctx = this.race.app.audio.ctx;
+    {
       const loops = sounds[r.spec.car];
       const voices = loops.map((l) => {
         const src = ctx.createBufferSource();
@@ -1014,7 +1244,7 @@ export class Combat {
       pan.maxDistance = 900;
       pan.rolloffFactor = 1.3;
       const out = ctx.createGain();
-      out.gain.value = 0.42;
+      out.gain.value = this.paused ? 0 : 0.42;
       for (const v of voices) v.g.connect(out);
       out.connect(pan).connect(this.race.app.audio.master);
       this.engines.push({ r, voices, pan, out });
@@ -1028,12 +1258,14 @@ export class Combat {
     for (const e of this.engines) {
       const r = e.r;
       // a gearbox in the mind: rpm climbs through each gear's band of speed
-      const v = r.speed;
+      const v = Math.abs(r.speed);
       const bands = [0, 13, 23, 33, 44, 56, 70, 99];
       let g = 0;
       while (g < bands.length - 2 && v > bands[g + 1]) g++;
       const f = Math.min(1, (v - bands[g]) / (bands[g + 1] - bands[g]));
-      const rpm = r.wreck ? 900 : 2800 + 4000 * f;
+      // a friend's car: its engine's own revs, sent with its place; the AI's from the speed
+      const rpm = r.wreck ? 900 : r.netRpm > 0 ? Math.max(2400, r.netRpm) : 2800 + 4000 * f;
+      const live = this._live?.has(r) ? 1 : 0;
       const load = (r.lastA ?? 0) > 0.3 ? 1 : 0.55;
       // Four real loops across the band: each plays within about 12 % of its recorded speed (two
       // loops stretched over the band had pitched the engines to 0.75x and 1.4x, a smeared
@@ -1044,7 +1276,7 @@ export class Combat {
       const x = Math.min(1, Math.max(0, (rpm - vs[i].rpm) / (vs[i + 1].rpm - vs[i].rpm)));
       vs.forEach((voice, k) => {
         const w = k === i ? Math.cos((x * Math.PI) / 2) : k === i + 1 ? Math.sin((x * Math.PI) / 2) : 0;
-        voice.g.gain.setTargetAtTime(w * load * (r.wreck ? 0 : 1), now, 0.05);
+        voice.g.gain.setTargetAtTime(w * load * (r.wreck ? 0 : 1) * live, now, 0.05);
         voice.src.playbackRate.setTargetAtTime(Math.max(0.7, Math.min(1.3, rpm / voice.rpm)), now, 0.04);
       });
       if (e.pan.positionX) {
@@ -1102,6 +1334,8 @@ export class Combat {
     this.sfx.stopAll();
     this.hud?.dispose();
     for (const r of this.rivals) r.dispose();
+    for (const r of this.humans.values()) r.dispose();
+    this.humans.clear();
     for (const p of this.pods) p.icon.material.dispose();
     for (const t of Object.values(this._icons ?? {})) t.dispose();
     this.fx.dispose();

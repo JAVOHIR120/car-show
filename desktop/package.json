@@ -19,13 +19,34 @@
     "appId": "io.github.javohir120.carshow",
     "productName": "Car Show",
     "copyright": "Car Show",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["main.cjs", "build/icon.png", "app/**/*"],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "lan.cjs",
+      "build/icon.png",
+      "app/**/*"
+    ],
     "asar": true,
     "win": {
-      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png"
     },
-    "portable": { "artifactName": "CarShow-${version}-portable.exe" }
+    "portable": {
+      "artifactName": "CarShow-${version}-portable.exe"
+    }
+  },
+  "dependencies": {
+    "ws": "8.18.3"
   }
 }

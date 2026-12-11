@@ -223,6 +223,7 @@ export class Rival {
     this.spec = spec;
     this.name = spec.name;
     this.isPlayer = false;
+    this.local = true; // driven by this game (false: by another game in a room, src/net)
     this.track = track;
     this.template = t;
     const body = dress(t, spec.paint);

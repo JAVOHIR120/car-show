@@ -1,11 +1,12 @@
 // The game as a Windows program: the built site (desktop/app, copied from dist/ by prepare.mjs) in
 // an Electron window. Files are served from an app:// address, not file://, so the game's fetch()
 // of its models, sounds and data works as it does on the web.
-const { app, BrowserWindow, Menu, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const lan = require('./lan.cjs');
 
 // Laptops with two graphics chips: always the fast one. Chromium is asked for it, and Windows is
 // told too, in its own per-program setting (Settings > Display > Graphics: "High performance"),
@@ -41,7 +42,7 @@ function createWindow() {
     backgroundColor: '#000000',
     title: 'Car Show',
     icon: path.join(__dirname, 'build', 'icon.png'),
-    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true },
+    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   win.once('ready-to-show', () => {
     win.maximize();
@@ -85,6 +86,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  // a room on this network: the switchboard and the beacon (lan.cjs)
+  lan.install(ipcMain, app);
   protocol.handle('app', (request) => {
     const { pathname } = new URL(request.url);
     const file = path.normalize(path.join(ROOT, decodeURIComponent(pathname)));

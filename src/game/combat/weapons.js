@@ -2,6 +2,11 @@
 // forward or back, and the shots in flight: homing rockets, electric bolts, mines on the road.
 // Rockets and mines are downloaded models (CREDITS.md); their fire, smoke and sparks are the
 // effects' pictures; their sounds are recordings (sfx.js).
+//
+// In a room of friends (src/net) a weapon fired in one game is fired in all of them (the car's
+// place and heading at the trigger go with it), so every screen has the same rockets, bolts and
+// mines, each with its own id. Whichever game first sees one end (a car, a wall, another shot, a
+// mirror) tells the others, and the shot ends there too: it ends once, the same way, everywhere.
 import { Color, Group, Vector3 } from 'three';
 
 export const ARSENAL = {
@@ -28,6 +33,8 @@ export class Weapons {
     this.timers = [];
     this.group = new Group();
     combat.group.add(this.group);
+    this._seq = 0; // this game's shots, for their ids in a room
+    this._gone = new Set(); // ids ended in another game before they were fired here (late bolts)
   }
 
   /** The closest car ahead of `car` within the cone and range, by distance. */
@@ -52,24 +59,34 @@ export class Weapons {
     return best;
   }
 
-  /** Use the weapon `id` held by `car`, forward or back. */
-  fire(car, id, back = false) {
+  /**
+   * Use the weapon `id` held by `car`, forward or back.
+   * @param {object} [msg] fired in another game: where the car was, its target, the shots' id
+   */
+  fire(car, id, back = false, msg = null) {
     const c = this.c;
-    const fx = Math.sin(car.heading);
-    const fz = Math.cos(car.heading);
+    const net = c.net;
+    // the car as its own game had it at the trigger (a far car's place here is a guess)
+    const at = msg ? { x: msg.x, z: msg.z, heading: msg.h, speed: msg.sp } : car;
+    const base = msg ? msg.id : net ? `${car.netId}.${++this._seq}` : null;
+    const fx = Math.sin(at.heading);
+    const fz = Math.cos(at.heading);
     const S = c.sfx;
+    let aim = null;
     switch (id) {
       case 'lochin': {
         const sign = back ? -1 : 1;
+        aim = back ? null : msg ? net?.car(msg.tg) ?? null : this.target(car);
         const shot = {
           kind: 'missile',
+          id: base && `${base}.0`,
           owner: car,
-          x: car.x + fx * sign * (car.length / 2 + 1.2),
-          z: car.z + fz * sign * (car.length / 2 + 1.2),
+          x: at.x + fx * sign * (car.length / 2 + 1.2),
+          z: at.z + fz * sign * (car.length / 2 + 1.2),
           y: 1.05,
-          heading: back ? car.heading + Math.PI : car.heading,
-          speed: back ? 55 : Math.max(car.speed + 30, 88),
-          target: back ? null : this.target(car),
+          heading: back ? at.heading + Math.PI : at.heading,
+          speed: back ? 55 : Math.max(at.speed + 30, 88),
+          target: aim,
           life: back ? 1.6 : 5,
           age: 0,
           back,
@@ -92,8 +109,11 @@ export class Weapons {
             const hz = Math.cos(car.heading);
             const sign = back ? -1 : 1;
             const heading = (back ? car.heading + Math.PI : car.heading) + rand(-0.012, 0.012);
+            const sid = base && `${base}.${k}`;
+            if (sid && this._gone.has(sid)) return; // it already struck in another game
             const shot = {
               kind: 'bolt',
+              id: sid,
               owner: car,
               x: car.x + hx * sign * (car.length / 2 + 0.8),
               z: car.z + hz * sign * (car.length / 2 + 0.8),
@@ -113,13 +133,14 @@ export class Weapons {
       }
       case 'tolqin': {
         const R = 15;
-        c.fx.shockwave(car.x, car.z, R);
-        S.play(['pulse_blast', 'pulse_blast_b'], car.x, 1, car.z, { gain: 1.2, near: 10 });
-        S.play('shock', car.x, 1, car.z, { gain: 0.7, near: 10 });
+        c.fx.shockwave(at.x, at.z, R);
+        S.play(['pulse_blast', 'pulse_blast_b'], at.x, 1, at.z, { gain: 1.2, near: 10 });
+        S.play('shock', at.x, 1, at.z, { gain: 0.7, near: 10 });
+        // every game strikes its own cars in the ring (hit() leaves the others to their games)
         for (const o of c.cars) {
           if (o === car || o.wreck || o.ghost > 0) continue;
-          const dx = o.x - car.x;
-          const dz = o.z - car.z;
+          const dx = o.x - at.x;
+          const dz = o.z - at.z;
           const d = Math.hypot(dx, dz);
           if (d > R) continue;
           const k = 1 - d / R;
@@ -127,19 +148,20 @@ export class Weapons {
           const nz = dz / Math.max(d, 0.1);
           c.hit(o, 8 + 12 * k, car, 'tolqin', { push: [nx * (10 + 12 * k), nz * (10 + 12 * k)], kick: rand(-1.6, 1.6) * k, hop: 1.5 * k, x: o.x, z: o.z });
         }
-        // shots in the ring fall out of the air
+        // shots in the ring fall out of the air (in every game alike: nothing to tell)
         for (const s of this.shots) {
           if (s.owner === car || s.dead) continue;
-          if (Math.hypot(s.x - car.x, s.z - car.z) < R) this.explode(s, 0.5, false);
+          if (Math.hypot(s.x - at.x, s.z - at.z) < R) this.explode(s, 0.5, false, true);
         }
         break;
       }
       case 'tuzoq': {
         const throwIt = back; // Z throws it forward
         const mine = {
+          id: base && `${base}.0`,
           owner: car,
-          x: car.x - fx * (car.length / 2 + 1.5),
-          z: car.z - fz * (car.length / 2 + 1.5),
+          x: at.x - fx * (car.length / 2 + 1.5),
+          z: at.z - fz * (car.length / 2 + 1.5),
           y: 0.05,
           armed: -0.6,
           age: 0,
@@ -147,9 +169,9 @@ export class Weapons {
           life: 90,
         };
         if (throwIt) {
-          mine.x = car.x + fx * 3;
-          mine.z = car.z + fz * 3;
-          mine.fly = { t: 0, T: 0.7, x0: mine.x, z0: mine.z, x1: car.x + fx * (45 + car.speed * 0.6), z1: car.z + fz * (45 + car.speed * 0.6) };
+          mine.x = at.x + fx * 3;
+          mine.z = at.z + fz * 3;
+          mine.fly = { t: 0, T: 0.7, x0: mine.x, z0: mine.z, x1: at.x + fx * (45 + at.speed * 0.6), z1: at.z + fz * (45 + at.speed * 0.6) };
         }
         mine.mesh = c.makeMine();
         mine.mesh.position.set(mine.x, mine.y, mine.z);
@@ -158,7 +180,7 @@ export class Weapons {
         mine.light = c.fx.spawn('flare', { x: mine.x, y: 0.35, z: mine.z, life: 9999, size0: 0.9, size1: 0.9, bright: 4, tint: new Color('#ff2a1a'), alpha: 0, fadeIn: 0.01, fadeOut: 0.0001 });
         S.play('mine_place', mine.x, 0.5, mine.z, { gain: 0.9 });
         this.mines.push(mine);
-        if (this.mines.length > 14) this.detonate(this.mines[0], false);
+        if (this.mines.length > 14) this.detonate(this.mines[0], false, true);
         break;
       }
       case 'shamol': {
@@ -187,6 +209,7 @@ export class Weapons {
         break;
       }
     }
+    if (!msg) net?.fired(car, id, back, base, aim);
   }
 
   /** Run `fn` after `t` seconds of game time. */
@@ -195,11 +218,15 @@ export class Weapons {
     else this.timers.push({ t, fn });
   }
 
-  /** A rocket or a bolt ends: a blast (with damage around it) or a spark. */
-  explode(s, splash = 1, damage = true) {
+  /**
+   * A rocket or a bolt ends: a blast (with damage around it) or a spark.
+   * @param {boolean} [quiet] ended the same way in every game (nothing to tell the room)
+   */
+  explode(s, splash = 1, damage = true, quiet = false) {
     if (s.dead) return;
     s.dead = true;
     const c = this.c;
+    if (!quiet && !s.netEnd && s.id) c.net?.shotEnd(s, splash);
     if (s.kind === 'missile') {
       c.fx.explosion(s.x, 0, s.z, 0.75 + 0.25 * splash);
       c.flash(s.x, 1.5, s.z, 1);
@@ -221,10 +248,11 @@ export class Weapons {
     }
   }
 
-  detonate(m, damage = true) {
+  detonate(m, damage = true, quiet = false) {
     if (m.dead) return;
     m.dead = true;
     const c = this.c;
+    if (!quiet && !m.netEnd && m.id) c.net?.mineBoom(m);
     c.fx.explosion(m.x, 0, m.z, 0.85);
     c.flash(m.x, 1.2, m.z, 1);
     c.sfx.play(['mine_explosion', 'explosion_short', 'explosion_med'], m.x, 0.5, m.z, { gain: 1.3, near: 14, far: 1500 });
@@ -316,10 +344,7 @@ export class Weapons {
           if (o.wreck || o.ghost > 0) continue;
           if (o === s.owner && s.age < 1.2) continue;
           if (Math.hypot(o.x - s.x, o.z - s.z) < 2.3) {
-            s.hitCar = o;
-            c.hit(o, 34, s.owner, 'lochin', { hop: 7.5, spin: rand(-4.5, 4.5), slow: 0.35, x: s.x, z: s.z, shot: s });
-            if (s.reflectedNow) s.reflectedNow = false;
-            else this.explode(s, 1);
+            this._strike(s, o);
             break;
           }
         }
@@ -350,9 +375,7 @@ export class Weapons {
         for (const o of c.cars) {
           if (o === s.owner || o.wreck || o.ghost > 0) continue;
           if (Math.hypot(o.x - s.x, o.z - s.z) < 2.1) {
-            c.hit(o, 12, s.owner, 'chaqmoq', { push: [Math.sin(s.heading) * 7, Math.cos(s.heading) * 7], kick: rand(-0.9, 0.9), x: s.x, z: s.z, shot: s });
-            if (s.reflectedNow) s.reflectedNow = false;
-            else this.explode(s);
+            this._strike(s, o);
             break;
           }
         }
@@ -406,7 +429,7 @@ export class Weapons {
           }
         }
       }
-      if (!m.dead && m.age > m.life) this.detonate(m, false);
+      if (!m.dead && m.age > m.life) this.detonate(m, false, true);
     }
     this.mines = this.mines.filter((m) => !m.dead);
   }
@@ -425,6 +448,8 @@ export class Weapons {
   /** A shot that struck a mirror turns back on whoever fired it. */
   reflect(s, from) {
     s.reflectedNow = true;
+    s.flips = (s.flips ?? 0) + 1;
+    if (!s.netFlip && s.id) this.c.net?.shotFlip(s, from);
     s.prevOwner = s.owner;
     s.owner = from;
     s.heading += Math.PI;
@@ -435,6 +460,65 @@ export class Weapons {
     }
     s.x += Math.sin(s.heading) * 3;
     s.z += Math.cos(s.heading) * 3;
+  }
+
+  /** A shot reaches a car: the blow, then the blast (unless a mirror sent it back). */
+  _strike(s, o) {
+    const c = this.c;
+    s.hitCar = o;
+    if (s.kind === 'missile') c.hit(o, 34, s.owner, 'lochin', { hop: 7.5, spin: rand(-4.5, 4.5), slow: 0.35, x: s.x, z: s.z, shot: s });
+    else c.hit(o, 12, s.owner, 'chaqmoq', { push: [Math.sin(s.heading) * 7, Math.cos(s.heading) * 7], kick: rand(-0.9, 0.9), x: s.x, z: s.z, shot: s });
+    if (s.reflectedNow) s.reflectedNow = false;
+    else this.explode(s, 1);
+  }
+
+  _shot(id) {
+    return this.shots.find((s) => s.id === id && !s.dead) ?? null;
+  }
+
+  /**
+   * Another game saw shot `m.s` end at (m.x, m.z), on car `m.c` or not. If that car is this
+   * game's, it takes the blow here (its owner's word); the blast hurts this game's cars nearby.
+   */
+  endShot(m, car) {
+    const s = this._shot(m.s);
+    if (!s) {
+      if (m.s) this._gone.add(m.s);
+      return;
+    }
+    s.x = m.x;
+    s.z = m.z;
+    s.netEnd = true;
+    if (car && car.local !== false && !car.wreck && !(car.ghost > 0) && car !== s.owner) this._strike(s, car);
+    else this.explode(s, m.sp ?? 1);
+    s.netEnd = false;
+  }
+
+  /** Another game's mirror sent shot `m.s` back: here too, once. */
+  flipShot(m, by) {
+    const s = this._shot(m.s);
+    if (!s || !by || (s.flips ?? 0) >= m.n) return;
+    if (by.mirror > 0) by.mirror = 0;
+    s.x = m.x;
+    s.z = m.z;
+    s.netFlip = true;
+    this.reflect(s, by);
+    s.netFlip = false;
+    s.reflectedNow = false;
+    this.c.sfx.play('reflect', s.x, 1, s.z, { gain: 1 });
+    this.c.fx.zap(s.x, 1, s.z, 1);
+  }
+
+  /** A mine went off in another game: here too, hurting this game's cars nearby. */
+  boom(id) {
+    const m = this.mines.find((x) => x.id === id && !x.dead);
+    if (!m) {
+      this._gone.add(id);
+      return;
+    }
+    m.netEnd = true;
+    this.detonate(m, true);
+    m.netEnd = false;
   }
 
   clear() {
@@ -451,6 +535,7 @@ export class Weapons {
     this.shots = [];
     this.mines = [];
     this.timers = [];
+    this._gone.clear();
   }
 }
 

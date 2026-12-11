@@ -14,6 +14,7 @@ import { TRACKS } from './tracks/index.js';
 import { Ambience } from '../audio/ambience.js';
 import { Combat } from './combat/combat.js';
 import { readRecord, writeRecord } from './events.js';
+import { NetRace } from '../net/netRace.js';
 
 const ORD = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n % 10] ?? 'TH'}`;
 
@@ -123,6 +124,11 @@ export class Race extends Ride {
    * the weapons, and every sound. Paused on the grid, the lights start again from the first pair.
    */
   setPaused(on) {
+    // in a room the world goes on (the others are still racing): the car only lets go of the keys
+    if (this.net) {
+      this.netMenu = on;
+      return;
+    }
     if (this.paused === on) return;
     this.paused = on;
     this.app.audio.setSuspended(on);
@@ -181,6 +187,8 @@ export class Race extends Ride {
     this.combat?.pause();
     if (this._mapCredit) this._mapCredit.hidden = false;
     clearTimeout(this._lightsTimer);
+    clearInterval(this._standingsTimer);
+    this._netOff();
     this.race = null;
     this.app.hud.ride.race(null);
     this.app.hud.ride.banner(null);
@@ -192,9 +200,23 @@ export class Race extends Ride {
     const t = this.track;
     const ev = this.event ?? {};
     this.laps = ev.laps ?? LAPS;
-    if (this.combat) this.combat.rules = { rivals: ev.rivals !== false, weapons: ev.weapons !== false };
-    // alone on the track: from the front of the grid
-    this.playerSlot = this.combat && ev.rivals !== false ? PLAYER_SLOT : 0;
+    // a room's race (src/net): its field, its laps, its lights on the shared clock
+    const room = this.app.netStart;
+    this._netOff();
+    this._endAt = this._endShown = null;
+    clearInterval(this._standingsTimer);
+    if (room && this.combat) {
+      this.net = new NetRace(this, room.session, room.start);
+      this.laps = room.start.laps;
+      this.combat.net = this.net;
+      this.combat.rules = { rivals: true, weapons: ev.weapons !== false };
+      this.playerSlot = this.net.mine?.slot ?? 0;
+    } else {
+      if (this.combat) this.combat.rules = { rivals: ev.rivals !== false, weapons: ev.weapons !== false };
+      // alone on the track: from the front of the grid
+      this.playerSlot = this.combat && ev.rivals !== false ? PLAYER_SLOT : 0;
+    }
+    this._where(true); // the event, its laps and who with, in the corner
     clearTimeout(this._resultsTimer);
     const slot = t.slots[this.playerSlot];
     this.app.sim && (this.app.sim.speed = 0);
@@ -222,6 +244,16 @@ export class Race extends Ride {
     this.app.hud.ride.banner(null);
     this.combat?.start();
     r.armed = false;
+    if (this.net) {
+      this.net.bind();
+      // the engine runs: on the grid, and the host hears it (the lights are the host's)
+      r.arm = () => {
+        r.armed = true;
+        this.net.ready();
+      };
+      this._warm(); // the friends' cars, new to this race
+      return;
+    }
     r.arm = () => {
       // the lights: one pair a second, then out after a moment nobody can guess
       r.armed = true;
@@ -256,9 +288,107 @@ export class Race extends Ride {
     return ((((d + n / 2) % n) + n) % n) - n / 2;
   }
 
+  /** Out of a room's race: its link closed, the field back to the game's own. */
+  _netOff() {
+    if (!this.net) return;
+    this.net.quit();
+    this.net.dispose();
+    this.net = null;
+    this.netMenu = false;
+    if (this.combat) this.combat.net = null;
+  }
+
+  /**
+   * A room's start lights, on the host's clock: every game lights the same lamp at the same
+   * instant and goes out at the same one; the race clock is that instant's, not this game's.
+   */
+  _netLights(r) {
+    const net = this.net;
+    const t = this.track;
+    const at = net.lights;
+    if (!at) {
+      if (r.armed) {
+        const humans = net.field.filter((e) => e.ai == null && !net.gone.has(e.id));
+        const on = humans.filter((e) => net.loaded.has(e.id)).length;
+        this.app.hud.ride.banner('WAITING FOR DRIVERS', 400, '', `${on}/${humans.length} on the grid`);
+      }
+      return;
+    }
+    const now = net.now();
+    if (now >= at[5]) {
+      r.state = 'go';
+      r.goAt = at[5];
+      r.time = (now - at[5]) / 1000;
+      r.lapStart = 0;
+      t.startLights.set('go');
+      this.app.hud.ride.banner('GO!', 900);
+      clearTimeout(this._lightsTimer);
+      this._lightsTimer = setTimeout(() => this.race === r && t.startLights.set('off'), 1800);
+      return;
+    }
+    let lit = 0;
+    for (let k = 0; k < 5; k++) if (now >= at[k]) lit = k + 1;
+    if (lit !== (r.lit ?? 0)) {
+      r.lit = lit;
+      if (lit) {
+        r.state = 'lights';
+        t.startLights.set(lit);
+        this.app.hud.ride.banner(null);
+        this.app.audio.beep?.(false);
+      }
+    }
+  }
+
+  /** The room's race time: from the shared green light. */
+  netTime() {
+    const r = this.race;
+    if (!this.net || !r?.goAt) return r?.time ?? 0;
+    return Math.max(0, (this.net.now() - r.goAt) / 1000);
+  }
+
+  /** A friend is home: the others have until `at` (host ms). */
+  raceEnding(at) {
+    this._endAt = at;
+    this._endShown = null;
+  }
+
+  /** The host ended the race: the standings for everyone, home or not. */
+  raceOver() {
+    const r = this.race;
+    if (!r) return;
+    if (r.state !== 'finished') {
+      r.state = 'finished';
+      r.dnf = true;
+      this.app.hud.ride.banner('RACE OVER', 2200, 'finish', 'the host ended the race');
+      clearTimeout(this._resultsTimer);
+      this._resultsTimer = setTimeout(() => this._results(), 1600);
+    } else this.netStandings();
+    const net = this.net;
+    if (net?.isHost && net.s.seq === net.seq) net.s.raceDone();
+  }
+
+  /** Someone finished or left: the standings on show change. */
+  netStandings() {
+    if (this.app.frontend?.screen === 'results') this._results(true);
+  }
+
+  rewind() {
+    if (!this.net) return super.rewind();
+    // a room's clock runs on for everyone: R puts the car back on the road instead
+    const ok = this.combat?.recover();
+    this.app.hud.toast(ok ? 'Back on the road' : 'Back on the road again in a moment');
+    return false;
+  }
+
   /** Until the lights go out the car stays on the grid: the engine may rev, the wheels may not. */
   control(dt) {
     const r = this.race;
+    // a room's race with the menu or the standings up: the car lets go and rolls to a stop
+    if (this.net && (this.netMenu || r?.state === 'finished')) {
+      const i = this.input;
+      i.gas = i.steer = i.handbrake = 0;
+      i.brake = 0.35;
+    }
     // a wreck has no driver until it is back on the road
     if (this.combat?.player.wreck) {
       this.app.throttleTarget = 0;
@@ -299,6 +429,20 @@ export class Race extends Ride {
     }
     this._timing(dt, real);
     this.combat?.update(dt, real);
+    if (this.net) this._netFrame();
+  }
+
+  _netFrame() {
+    const net = this.net;
+    net.update();
+    // a friend is home: the time the others have left
+    if (this._endAt && this.race?.state !== 'finished') {
+      const left = Math.ceil((this._endAt - net.now()) / 1000);
+      if (left !== this._endShown && left >= 0 && (this._endShown == null || left <= 10)) {
+        this._endShown = left;
+        this.app.hud.ride.banner(left > 10 ? 'A DRIVER IS HOME' : `${left}`, left > 10 ? 2600 : 900, 'warn', left > 10 ? `${left} seconds to finish` : 'to finish');
+      }
+    }
   }
 
   /** Laps: the distance driven past the start line, in whole laps of the centre line. */
@@ -318,8 +462,9 @@ export class Race extends Ride {
       if (engine === 'running') r.arm();
       else if (engine === 'off') this.app.hud.ride.banner('START YOUR ENGINE', 400, '', 'Enter');
     }
+    if (this.net && (r.state === 'grid' || r.state === 'lights')) this._netLights(r);
     const running = r.state === 'go';
-    if (running) r.time += real;
+    if (running) r.time = this.net ? this.netTime() : r.time + real;
     // the wrong way: going backwards along the track for more than a second
     const speed = this.app.sim?.speed ?? 0;
     r.wrong = d < 0 && speed > 3 && !this.reverse ? r.wrong + dt : Math.max(0, r.wrong - dt * 2);
@@ -345,7 +490,7 @@ export class Race extends Ride {
           r.state = 'finished';
           const total = r.lapTimes.reduce((a, b) => a + b, 0);
           r.total = total;
-          const rivals = this.event?.rivals !== false && this.combat;
+          const rivals = (this.net || this.event?.rivals !== false) && this.combat;
           const place = rivals ? this.combat.place : null;
           this.app.hud.ride.banner(place ? `FINISHED · ${ORD(place)}` : 'FINISHED', 2600, 'finish', `${lapTime(total)} · best lap ${lapTime(Math.min(...r.lapTimes))}`);
           this.combat?.playerFinished(total);
@@ -374,10 +519,11 @@ export class Race extends Ride {
    * by their times, the rest by how far they have come, each given the time it is on course for
    * (its average speed so far over what it has left); the records kept per event and car.
    */
-  _results() {
+  _results(update = false) {
     const r = this.race;
     const ev = this.event ?? {};
     if (!r || r.state !== 'finished') return;
+    if (this.net) return this._netResults(update);
     this.setPaused(true);
     const rows = this.combat ? this.combat.standings(r.time, this.laps) : [];
     const me = rows.find((x) => x.isPlayer) ?? { place: 1, time: r.total, isPlayer: true };
@@ -401,8 +547,40 @@ export class Race extends Ride {
     });
   }
 
-  /** The ↻ button: in a race, back to the grid and the lights. */
+  /**
+   * A room's standings: the friends and the AI by the times they finished in, the ones still
+   * racing by the time they are on course for (the table updates as they come home).
+   */
+  _netResults(update) {
+    const r = this.race;
+    const net = this.net;
+    const rows = this.combat.standings(this.netTime(), this.laps);
+    const me = rows.find((x) => x.isPlayer);
+    if (me) {
+      me.name = net.mine?.name ?? 'YOU';
+      if (r.lapTimes.length) me.bestLap = Math.min(...r.lapTimes);
+      if (r.dnf) me.dnf = true;
+    }
+    const left = rows.filter((x) => x.projected).length;
+    this.app.frontend?.results({
+      event: { ...(this.event ?? {}), rivals: true },
+      rows,
+      net: { host: net.isHost, over: net.over, left },
+      update,
+    });
+    if (!update) {
+      clearInterval(this._standingsTimer);
+      // the ones still racing move up and down the table as it runs
+      this._standingsTimer = setInterval(() => {
+        if (this.race !== r || !this.net || this.app.frontend?.screen !== 'results') return clearInterval(this._standingsTimer);
+        this._netResults(true);
+      }, 1000);
+    }
+  }
+
+  /** The ↻ button: in a race, back to the grid and the lights (in a room: back on the road). */
   reset() {
+    if (this.net) return void this.rewind();
     this.start();
   }
 
@@ -414,6 +592,8 @@ export class Race extends Ride {
   _where(force) {
     if (!force) return;
     const ev = this.event;
-    this.app.hud.setWhere(this.def.name, ev ? `${ev.kind} · ${this.laps} laps · ${ev.rivals === false ? 'solo' : '8 cars'}` : `${this.laps} laps`);
+    const laps = `${this.laps} lap${this.laps === 1 ? '' : 's'}`;
+    if (this.net) return void this.app.hud.setWhere(this.def.name, `${ev?.kind ?? 'Race'} · ${laps} · with friends`);
+    this.app.hud.setWhere(this.def.name, ev ? `${ev.kind} · ${laps} · ${ev.rivals === false ? 'solo' : '8 cars'}` : laps);
   }
 }

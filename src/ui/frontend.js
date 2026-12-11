@@ -8,6 +8,8 @@ import { ORDER, PRESETS } from '../game/graphics.js';
 import { sampleLoop } from '../game/trackGeom.js';
 import { Intro, INTRO } from '../scene/intro.js';
 import { UiSounds } from '../audio/uiSounds.js';
+import { Multiplayer } from './multiplayer.js';
+import { lanAvailable } from '../net/transport.js';
 
 const ELECTRON = /Electron/i.test(navigator.userAgent);
 const ATTRACT = ['hero', 'side', 'rear', 'front'];
@@ -75,6 +77,7 @@ export class FrontEnd {
     this.inRace = false;
     this.paused = false;
     this._build();
+    this.mp = new Multiplayer(this);
     this._bindKeys();
   }
 
@@ -99,10 +102,11 @@ export class FrontEnd {
           <div class="fe-mark"><b>CAR SHOW</b><span>COMBAT RACING</span></div>
           <nav class="fe-list" aria-label="Main menu">
             <button type="button" class="fe-item" data-act="events"><i>01</i><b>Race</b><small>Pick an event and take the grid</small></button>
-            <button type="button" class="fe-item" data-act="garage"><i>02</i><b>Garage</b><small>Your car, its paint, its sound</small></button>
-            <button type="button" class="fe-item" data-act="options"><i>03</i><b>Options</b><small>Graphics, sound and controls</small></button>
-            <button type="button" class="fe-item" data-act="credits"><i>04</i><b>Credits</b><small>The models, sounds and textures behind the game</small></button>
-            ${ELECTRON ? '<button type="button" class="fe-item" data-act="quit"><i>05</i><b>Quit</b><small>Close the game</small></button>' : ''}
+            <button type="button" class="fe-item" data-act="multiplayer"><i>02</i><b>Multiplayer</b><small>Race friends online or on one network</small></button>
+            <button type="button" class="fe-item" data-act="garage"><i>03</i><b>Garage</b><small>Your car, its paint, its sound</small></button>
+            <button type="button" class="fe-item" data-act="options"><i>04</i><b>Options</b><small>Graphics, sound and controls</small></button>
+            <button type="button" class="fe-item" data-act="credits"><i>05</i><b>Credits</b><small>The models, sounds and textures behind the game</small></button>
+            ${ELECTRON ? '<button type="button" class="fe-item" data-act="quit"><i>06</i><b>Quit</b><small>Close the game</small></button>' : ''}
           </nav>
         </div>
         <aside class="fe-plate" id="fe-plate"></aside>
@@ -149,6 +153,8 @@ export class FrontEnd {
         <header class="fe-head"><i>CREDITS</i><h2>Made with</h2></header>
         <div class="fe-credits__list" id="fe-credits-list"></div>
       </section>
+
+      ${Multiplayer.markup(lanAvailable())}
 
       <section class="fe-screen fe-pause" data-screen="pause" hidden>
         <div class="fe-pause__box">
@@ -266,13 +272,14 @@ export class FrontEnd {
 
   /** Show a menu screen; `push` keeps the one now on show for Esc. */
   _show(name, { push = false, intro = false } = {}) {
+    if (this.screen && this.screen !== name) this.mp?.left(this.screen);
     if (this.screen) this._memo[this.screen] = this._index;
     if (push && this.screen) this.back.push(this.screen);
     if (!push) this.back = [];
     for (const [k, s] of Object.entries(this.screens)) s.hidden = k !== name;
     this.screen = name;
     this.root.dataset.screen = name ?? '';
-    this.root.classList.toggle('is-dim', ['events', 'options', 'credits', 'pause', 'results'].includes(name));
+    this.root.classList.toggle('is-dim', ['events', 'options', 'credits', 'pause', 'results', 'online', 'lobby'].includes(name));
     this._fill(name);
     this._focus(0, false);
     this._hints(name);
@@ -313,10 +320,12 @@ export class FrontEnd {
       options: '<kbd>↑</kbd><kbd>↓</kbd> Setting <kbd>←</kbd><kbd>→</kbd> Change <kbd>Tab</kbd> Next page <kbd>Esc</kbd> Back',
       credits: '<kbd>Esc</kbd> Back',
       pause: '<kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm <kbd>Esc</kbd> Resume',
-      results: '<kbd>←</kbd><kbd>→</kbd> Select <kbd>Enter</kbd> Confirm',
+      // the ways on sit side by side, or stacked in a window under 880 px tall (frontend.css)
+      results: matchMedia('(max-height: 880px)').matches ? '<kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm' : '<kbd>←</kbd><kbd>→</kbd> Select <kbd>Enter</kbd> Confirm',
     };
-    h.innerHTML = sets[name] ?? '';
-    h.hidden = !sets[name];
+    const text = sets[name] ?? this.mp?.hints(name) ?? '';
+    h.innerHTML = text;
+    h.hidden = !text;
   }
 
   /** The items the arrows move between, on the screen on show. */
@@ -326,7 +335,8 @@ export class FrontEnd {
     if (this.screen === 'options') return [...this.$(`#fe-opt-${this._tab ?? 'graphics'}`).querySelectorAll('.fe-row')];
     if (this.screen === 'events') return [...s.querySelectorAll('.fe-card')];
     if (this.screen === 'garage') return [...s.querySelectorAll('.fe-car')];
-    return [...s.querySelectorAll('.fe-item')];
+    if (this.screen === 'online' || this.screen === 'lobby') return this.mp.items(this.screen);
+    return [...s.querySelectorAll('.fe-item')].filter((b) => !b.hidden);
   }
 
   _focus(i, sound = true) {
@@ -346,6 +356,11 @@ export class FrontEnd {
     if (b.classList.contains('fe-card')) return this._race(EVENTS[Number(b.dataset.i)]);
     if (b.classList.contains('fe-car')) return this._pickCar(Number(b.dataset.i), true);
     if (b.dataset.swatch !== undefined) return this._paint(Number(b.dataset.swatch));
+    if (b.dataset.mp || b.dataset.mpset) {
+      if (b.disabled) return;
+      this.sounds.play('pickup_a', { gain: 0.3, rate: 0.95 });
+      return this.mp.activate(b);
+    }
     if (b.closest('.fe-row')) return; // a setting's own buttons handle themselves
     this.sounds.play('pickup_a', { gain: 0.3, rate: 0.95 });
     switch (act) {
@@ -356,6 +371,8 @@ export class FrontEnd {
       case 'options':
       case 'credits':
         return this._show(act, { push: true });
+      case 'multiplayer':
+        return this._show(this.mp.on ? 'lobby' : 'online', { push: !this.mp.on });
       case 'quit':
         return window.close();
       case 'resume':
@@ -378,6 +395,7 @@ export class FrontEnd {
 
   _goBack() {
     if (this.screen === 'pause') return this.pause(false);
+    if (this.screen === 'lobby') return this.mp.back();
     if (this.screen === 'title' || this.screen === 'results') return;
     if (this.screen === 'main') return;
     const prev = this.back.pop() ?? (this.inRace ? 'pause' : 'main');
@@ -396,6 +414,7 @@ export class FrontEnd {
     if (name === 'garage') this._fillGarage();
     if (name === 'options') this._setTab(this._tab ?? 'graphics');
     if (name === 'pause') this.$('#fe-pause-what').textContent = this._eventLine(this.app.event);
+    if (name === 'online' || name === 'lobby') this.mp.fill(name);
   }
 
   _eventLine(ev) {
@@ -658,33 +677,48 @@ export class FrontEnd {
     this.app.ride.setPaused(on);
     if (on) {
       this.sounds.play('pickup_a', { gain: 0.25, rate: 0.85 });
+      // in a room the race runs on: no restart, and leaving goes back to the room
+      const room = !!this.app.ride?.net;
+      this.$('[data-screen=pause] [data-act=restart]').hidden = room;
+      this.$('[data-screen=pause] h2').textContent = room ? 'Menu' : 'Paused';
+      this.$('[data-screen=pause] [data-act=leave] b').textContent = room ? 'Leave race' : 'Quit to menu';
       this._show('pause');
     } else this._hide();
   }
 
   /** The race is over: the standings. */
   results(r) {
+    if (r.update && this.screen !== 'results') return;
     this.paused = false;
     const ev = r.event;
+    const net = r.net;
     this.$('#fe-res-title').textContent = TRACK_INFO[ev.track]?.name ?? '';
-    this.$('#fe-res-sub').textContent = ev.kind;
+    this.$('#fe-res-sub').textContent = net
+      ? `${ev.kind} · with friends${net.left && !net.over ? ` · ${net.left} still racing${net.host ? ', leaving ends the race for them' : ''}` : ''}`
+      : ev.kind;
     const me = r.rows.find((x) => x.isPlayer);
-    this.$('#fe-res-hero').innerHTML = ev.rivals
-      ? `<b class="fe-place">${PLACE(me.place)}</b><span>${me.place === 1 ? 'Winner' : `of ${r.rows.length}`}</span><span class="fe-res-time">${clock(me.time)}</span>${r.recordPlace ? '<em>Best finish</em>' : ''}${r.recordTime ? '<em>Best time</em>' : ''}`
-      : `<b class="fe-place">${clock(me.time)}</b><span>Best lap ${clock(me.bestLap)}</span>${r.recordTime ? '<em>Best time</em>' : ''}${r.recordLap ? '<em>Best lap</em>' : ''}`;
+    this.$('#fe-res-hero').innerHTML = me.dnf
+      ? `<b class="fe-place">DNF</b><span>Did not finish</span>`
+      : ev.rivals
+        ? `<b class="fe-place">${PLACE(me.place)}</b><span>${me.place === 1 ? 'Winner' : `of ${r.rows.length}`}</span><span class="fe-res-time">${clock(me.time)}</span>${r.recordPlace ? '<em>Best finish</em>' : ''}${r.recordTime ? '<em>Best time</em>' : ''}`
+        : `<b class="fe-place">${clock(me.time)}</b><span>Best lap ${clock(me.bestLap)}</span>${r.recordTime ? '<em>Best time</em>' : ''}${r.recordLap ? '<em>Best lap</em>' : ''}`;
     const leader = r.rows[0]?.time;
     this.$('#fe-res-table').innerHTML = `
       <thead><tr><th>Pos</th><th>Driver</th><th>Car</th><th>Time</th><th>Best lap</th></tr></thead>
       <tbody>${r.rows
         .map(
-          (x) => `<tr class="${x.isPlayer ? 'is-me' : ''}"><td>${x.place}</td><td>${esc(x.name)}</td><td>${esc(x.car)}</td><td>${
+          (x) => `<tr class="${x.isPlayer ? 'is-me' : ''}${x.human ? ' is-friend' : ''}"><td>${x.place}</td><td>${esc(x.name)}</td><td>${esc(x.car)}</td><td>${
             x.place === 1 || !Number.isFinite(leader) ? clock(x.time) : gap(x.time - leader)
           }${x.projected ? '<small> est.</small>' : ''}</td><td>${Number.isFinite(x.bestLap) ? clock(x.bestLap) : '<small>-</small>'}</td></tr>`,
         )
         .join('')}</tbody>`;
+    if (r.update) return;
+    // in a room: no racing again alone; Continue goes back to the room
+    this.$('[data-screen=results] [data-act=again]').hidden = !!net;
+    this.$('[data-screen=results] [data-act=continue] b').textContent = net ? 'Back to the room' : 'Continue';
     this._quietHud(true);
     this._show('results');
-    this._focus(1, false);
+    this._focus(net ? 0 : 1, false);
   }
 
   /** The race's own read-outs step back while the standings are up. */
@@ -693,15 +727,18 @@ export class FrontEnd {
   }
 
   /** From the pause menu or the results: back to the floor and the main menu. */
-  async leaveRace() {
+  async leaveRace(roomGone = false) {
     this.paused = false;
     this._hide();
     this._quietHud(false);
     await this.app.leaveRace();
+    this.app.netStart = null;
     this.inRace = false;
     this.root.classList.remove('is-race');
     this.$('#fe-fps').hidden = true;
-    this._show('main');
+    if (roomGone) return;
+    // a room's race: back to the room
+    this._show(this.mp.on ? 'lobby' : 'main');
   }
 
   /** The race is on screen (its loading done). */
@@ -721,6 +758,24 @@ export class FrontEnd {
         e.stopPropagation();
         this.intro.skip();
         this._introDone();
+        return;
+      }
+      // a text field (the name, a room code, an address): the keys type
+      const field = e.target?.closest?.('input[type=text]');
+      if (field && this.screen) {
+        e.stopPropagation();
+        const c = e.code;
+        if (c === 'Enter' || c === 'NumpadEnter') {
+          e.preventDefault();
+          this.mp.submit(field);
+        } else if (c === 'Escape') {
+          e.preventDefault();
+          field.blur();
+        } else if (c === 'ArrowDown' || c === 'ArrowUp') {
+          e.preventDefault();
+          field.blur();
+          this._focus(this._index + (c === 'ArrowDown' ? 1 : -1));
+        }
         return;
       }
       if (this.inRace && !this.screen) {
@@ -749,15 +804,17 @@ export class FrontEnd {
       e.stopPropagation();
       if (e.repeat && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) return;
       const horizontal = this.screen === 'events' || this.screen === 'results';
+      // the results' two ways on: side by side or stacked, so all four arrows move between them
+      const both = this.screen === 'results';
       switch (c) {
         case 'ArrowDown':
         case 'KeyS':
           e.preventDefault();
-          if (!horizontal) this._focus(this._index + 1);
+          if (!horizontal || both) this._focus(this._index + 1);
           break;
         case 'ArrowUp':
           e.preventDefault();
-          if (!horizontal) this._focus(this._index - 1);
+          if (!horizontal || both) this._focus(this._index - 1);
           break;
         case 'ArrowRight':
         case 'KeyD':
@@ -765,6 +822,7 @@ export class FrontEnd {
           if (horizontal) this._focus(this._index + 1);
           else if (garage) this._paint((this.app.paintIndex ?? 0) + 1);
           else if (this.screen === 'options') this._adjust(1);
+          else if (this.screen === 'lobby') this.mp.adjust(1);
           break;
         case 'ArrowLeft':
         case 'KeyA':
@@ -772,6 +830,7 @@ export class FrontEnd {
           if (horizontal) this._focus(this._index - 1);
           else if (garage) this._paint((this.app.paintIndex ?? 0) - 1);
           else if (this.screen === 'options') this._adjust(-1);
+          else if (this.screen === 'lobby') this.mp.adjust(-1);
           break;
         case 'Tab':
           e.preventDefault();

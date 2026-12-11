@@ -69,6 +69,7 @@ class App {
       onRewind: () => {
         if (!this.ride?.active) return;
         const back = this.ride.rewind();
+        if (back === false) return; // the ride said what it did
         this.hud.toast(back ? `Rewind · ${back.toFixed(1)} s` : 'Back on the road');
       },
       onLook: (dir) => this.ride?.active && this.ride.look(dir),
@@ -147,7 +148,10 @@ class App {
     loader.classList.add('is-race');
     $('loader-mark').textContent = 'NEXT RACE';
     $('loader-title').textContent = TRACK_INFO[ev.track]?.name ?? '';
-    $('loader-sub').textContent = `${ev.kind} · ${ev.tags.join(' · ')}`;
+    const room = this.netStart?.start;
+    $('loader-sub').textContent = room
+      ? `${ev.kind} · ${room.field.length} cars · ${room.laps} lap${room.laps > 1 ? 's' : ''} · with friends`
+      : `${ev.kind} · ${ev.tags.join(' · ')}`;
     $('loader-tip').innerHTML = `<b>TIP</b>${TIPS[Math.floor(Math.random() * TIPS.length)]}`;
     await this.toggleRide();
     loader.classList.remove('is-race');
